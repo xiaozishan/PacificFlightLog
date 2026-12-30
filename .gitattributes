@@ -1,0 +1,14 @@
+*.png binary
+*.ogg binary
+*.wav binary
+*.ttf binary
+*.bin binary
+*.bytes binary
+*.md text eol=lf
+*.shader text eol=lf
+*.cs text eol=lf
+*.js text eol=lf
+*.cjs text eol=lf
+*.compute text eol=lf
+*.cginc text eol=lf
+*.py text eol=lf

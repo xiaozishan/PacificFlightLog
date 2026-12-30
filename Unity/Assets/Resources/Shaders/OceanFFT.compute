@@ -1,0 +1,100 @@
+// Five deep-water frequency bands. k is angular wavenumber in radians/metre.
+// Each row fits into one thread group. Bit-reverse on load, radix-2 positive
+// exponent transform per pass. Spectrum variance already includes dk^2.
+#pragma kernel Evolve
+#pragma kernel Horizontal
+#pragma kernel Vertical
+#pragma kernel Surface
+#define N 256
+#define TAU 6.28318530718
+#include "SeaBands.cginc"
+RWTexture2DArray<float4> _A;
+RWTexture2DArray<float4> _B;
+RWTexture2DArray<float4> _Shape;
+RWTexture2DArray<float4> _Slope;
+float _Seconds;
+float4 _WindSea; // travel unit vector, wind-sea Hm0 and peak radian wave number
+float4 _Primary, _Secondary, _Third;
+uint mix32(uint x) {
+ x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;
+}
+float2 cg(uint seed){
+ float u=(mix32(seed)+.5)*2.3283064365e-10;
+ float v=(mix32(seed+74833)+.5)*2.3283064365e-10;
+ float2 p; sincos(TAU*v,p.y,p.x);
+ return sqrt(-2.*log(max(1e-7,u)))*p;
+}
+float2 mulc(float2 a,float2 b){return float2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}
+// Change of variables from the Bretschneider spectrum to a density per dKx dKz.
+// The integrated variance of a patch is (Hm0/4)^2 before tapering.
+float density(float k,float peak,float height){
+ float x=peak/k;
+ return .15625*height*height*x*x*exp(-1.25*x*x)/(k*k);
+}
+float lobe(float2 d,float2 axis,float width){
+ float s=max(0,dot(d,axis));s*=s;
+ return .02228+.86*lerp(.848826*s*s,.6366198*s,width);
+}
+float distribution(float2 dir,float k,int j,float L){
+ float tail=rcp(1+pow(.86*k,4));
+ float P=density(k,_Primary.w,_Primary.z)*lobe(dir,_Primary.xy,.28)*tail;
+ P+=density(k,_Secondary.w,_Secondary.z)*lobe(dir,_Secondary.xy,.23)*tail;
+ P+=density(k,_Third.w,_Third.z)*lobe(dir,_Third.xy,.74)*rcp(1+pow(.32*k,4));
+ P+=density(k,_WindSea.w,_WindSea.z)*lobe(dir,_WindSea.xy,.96);
+ float lo=566./extent(max(0,j-1)),hi=566./L;
+ float band=(1-smoothstep(hi*.71,hi,k))*(j==0?1:smoothstep(lo*.71,lo,k));
+ return .5*sqrt(max(0,P*band))*TAU/L;
+}
+[numthreads(8,8,1)]
+void Evolve(uint3 p:SV_DispatchThreadID) {
+ int2 q=(int2(p.xy)+128)%256-128;
+ int j=p.z; float L=extent(j);float2 K=q*TAU/L;float k=length(K);
+ if(k<.0001||any(abs(q)==128)){_A[p]=0;return;}
+ float2 dir=K/k;
+ uint2 mirror=(N-p.xy)%N;
+ uint seed=p.x+N*p.y+65536*j+78383,seed2=mirror.x+N*mirror.y+65536*j+78383;
+ float2 world=rotateVec(dir,orientation(j));
+ float2 a=cg(seed)*distribution(world,k,j,L),b=cg(seed2)*distribution(-world,k,j,L);
+ float2 phase;sincos(-_Seconds*sqrt(9.81*k*(1+.0000074*k*k)),phase.y,phase.x);
+ float2 h=mulc(a,phase)+mulc(b,phase)*float2(1,-1);
+ // Fourier displacement -i k/|k| h. Pack Dx + i Dz in the second transform.
+ float2 displacement=mulc(float2(dir.y,-dir.x),h);
+ _A[p]=float4(h,displacement);
+}
+groupshared float4 bufferA[N];
+void radix(uint n) {
+ GroupMemoryBarrierWithGroupSync();
+ [unroll]for(uint h=1;h<N;h<<=1){
+    uint low=(n/(h*2))*(h*2)+(n%h);
+    float2 w;sincos(3.14159265359*(n%h)/h,w.y,w.x);
+    float4 even=bufferA[low],odd=bufferA[low+h];
+    float4 value=even+((n&h)?-1.:1.)*float4(mulc(w,odd.xy),mulc(w,odd.zw));
+    GroupMemoryBarrierWithGroupSync();
+    bufferA[n]=value;
+    GroupMemoryBarrierWithGroupSync();
+ }
+}
+[numthreads(256,1,1)]
+void Horizontal(uint3 group:SV_GroupID,uint n:SV_GroupIndex){
+ uint i=reversebits(n)>>24;
+ bufferA[n]=_A[uint3(i,group.x,group.y)];radix(n);
+ _B[uint3(n,group.x,group.y)]=bufferA[n];
+}
+[numthreads(256,1,1)]
+void Vertical(uint3 group:SV_GroupID,uint n:SV_GroupIndex){
+ uint i=reversebits(n)>>24;
+ bufferA[n]=_B[uint3(group.x,i,group.y)];radix(n);
+ _A[uint3(group.x,n,group.y)]=bufferA[n];
+}
+[numthreads(8,8,1)]
+void Surface(uint3 p:SV_DispatchThreadID){
+ uint3 b=p,d=p,c=p,e=p;
+ b.x=(p.x+1)&255;c.x=(p.x+255)&255;d.y=(p.y+1)&255;e.y=(p.y+255)&255;
+ float scale=N/(2.*extent(p.z));
+ float4 x=(_A[b]-_A[c])*scale,z=(_A[d]-_A[e])*scale;
+ float4 h=_A[p];
+ float J=(1+1.22*x.z)*(1+1.22*z.w)-1.4884*x.w*z.z;
+ float2 horizontal=rotateVec(h.zw,orientation(p.z));
+ _Shape[p]=float4(horizontal.x*1.22,h.x,horizontal.y*1.22,1.-J);
+ _Slope[p]=float4(rotateVec(float2(x.x,z.x),orientation(p.z)),1.-J,h.x);
+}
