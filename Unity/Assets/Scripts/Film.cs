@@ -20,6 +20,11 @@ public partial class Sortie{
    for(int i=0;i<crew.Length;i++){
      bool us=i<8;
      bool show=us?(!atSea&&other[0]&&other[0].activeSelf):(atSea&&fleet[0].obj.activeSelf&&fleet[0].heel<16);
+     if(show&&TouchMode&&mode==Mode.Air&&!us){
+         // Keep the air-raid watch out of the skinning pass at long range.
+         var watchPoint=fleet[0].t.TransformPoint(i%2==0?-12:12,6.03f,48+(i-8)*4.6f);
+         show=(cam.transform.position-watchPoint).sqrMagnitude<140*140;
+     }
      if(!show){if(crew[i]!=null)crew[i].obj.SetActive(false);continue;}
      if(crew[i]==null)crew[i]=new Deckhand(us?i%3==0?0:1:2);
      var a=crew[i];a.obj.SetActive(true);var tr=a.obj.transform;tr.SetParent(us?Ship(0).transform:fleet[0].t,false);
@@ -198,7 +203,8 @@ public partial class Sortie{
    int width=int.Parse(Switch("width")??"1920"),height=width*9/16;
    var rt=new RenderTexture(width,height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB);
    cam.targetTexture=rt;rt.Create();var tex=new Texture2D(width,height,TextureFormat.RGB24,false);
-   int fps=int.Parse(Switch("rate")??"24");int total=int.Parse(Switch("count")??(fps*length).ToString());int start=int.Parse(Switch("first")??"0");
+   bool tempo=deckReel&&Switch("tempo")!=null&&!crewLens;
+   int fps=int.Parse(Switch("rate")??"24");int total=int.Parse(Switch("count")??(fps*(tempo?TempoLength:length)).ToString());int start=int.Parse(Switch("first")??"0");
    int samples=Clamp(int.Parse(Switch("samples")??"1"),1,20);
    bool sharpenPasses=Switch("deckfilm")!=null;
    bool SwitchAA=Switch("aa")!=null;
@@ -213,16 +219,18 @@ public partial class Sortie{
       float span=shutter;
       if(sharpenPasses&&n>=DeckCut*fps&&samples>1){
          float gap=9999;
-         for(int m=1;m<ClearBow.Length;m++)gap=Min(gap,Abs(n/(float)fps-ClearBow[m]+.24f));
+         float clock=tempo?DeckClock(n/(float)fps):n/(float)fps;
+         for(int m=1;m<ClearBow.Length;m++)gap=Min(gap,Abs(clock-ClearBow[m]+.24f));
          exposureSamples=gap<.86f?Max(14,samples):samples;
          span=Lerp(.225f,shutter,S(.28f,1.38f,gap));
+         if(tempo)span/=Pow(Max(1,(DeckClock((n+1f)/fps)-clock)*fps),.68f);
          exposure.SetFloat("_Weight",1f/exposureSamples);
       }
       for(int j=0;j<exposureSamples;j++){
          // Integrate photons only within the current edit. A single exposure
          // never includes any sub-frame from the previous or following cut.
          float sub=(n+(exposureSamples>1?span*(j+.5f)/exposureSamples:0))/fps;
-         if(prologue){Drama(sub);sea.Place(fleet);}else if(crewLens)CrewLens(sub);else Frame(sub);
+         if(prologue){Drama(sub);sea.Place(fleet);}else if(crewLens)CrewLens(sub);else Frame(tempo?DeckClock(sub):sub);
          if(samples>1&&SwitchAA){
             cam.ResetProjectionMatrix();
             var P=cam.projectionMatrix;
@@ -259,5 +267,3 @@ public partial class Sortie{
     }
  }
 }
-
-

@@ -1,27 +1,28 @@
 using UnityEngine;
 using static UnityEngine.Mathf;
 
-// A diagnostic pass over the actual carrier choreography. It uses the same
-// ship, wind, clock and animated people as the ordered squadron launch.
+// Two continuous human-scale shots, in deck coordinates. The second is
+// fixed for the change of support, then pans to let the man walk through
+// the frame. Do not attach it to the spine or the planted boot.
 public partial class Sortie {
     void CrewLens(float time){
-        float q=time<9?time:time<15?time-9+162.91f:time-15+2.28f;
-        deckReel=true;
-        Frame(q);
-        int index=time>=9 && time<15 ? 7 : 0;
-        var tr=crew[index].obj.transform;
+        bool forward=time>=9;
+        float q=forward?time-9+156.78f:time;
+        deckReel=true;Frame(q);
         var deck=Ship(0).transform;
-        cam.nearClipPlane=.044f;
-        if(time<9){
-            var track=Quaternion.Euler(0,77-12*time,0);
-            var p=tr.TransformPoint(Vector3.up*.979f+track*Vector3.forward*2.92f);
-            View(p,tr.TransformPoint(0,.99f,0),43.5f);
-        }else if(time<15){
-            var p=tr.position+deck.TransformVector(-2.34f,1.067f,1.94f);
-            View(p,tr.position+deck.up*.898f,38.6f);
+        cam.nearClipPlane=.064f;
+        if(!forward){
+            float drift=S(0,9,time);
+            var p=Stations[0]+new Vector3(3.40f-.16f*drift,1.12f+.18f*drift,-1.12f-.19f*drift);
+            var target=Stations[0]+new Vector3(0,.994f,.18f);
+            View(deck.TransformPoint(p),deck.TransformPoint(target),38);
         }else{
-            var p=tr.TransformPoint(Quaternion.Euler(0,118f+(time-15)*15,0)*new Vector3(0,1.588f,1.993f));
-            View(p,tr.TransformPoint(0,1.41f,0),37);
+            var start=Stations[7];
+            float walk=Min(5.4f,Airstream.Bend(q-164.7f,.59f)*1.19f);
+            Vector3 stride=Quaternion.Euler(0,-30,0)*Vector3.forward;
+            var p=start+new Vector3(-4.55f,.84f,-1.25f)+stride*(walk*.63f);
+            var target=start+Vector3.up*.956f+stride*(.21f+walk*.78f);
+            View(deck.TransformPoint(p),deck.TransformPoint(target),30.7f);
         }
     }
 }

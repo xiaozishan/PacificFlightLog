@@ -321,7 +321,7 @@ SubShader {
        float grazing=1.-saturate(-dot(n,v));
        detail=raw*illum*down*contact(st,px,z)*(1.24+1.97*grainLight);
        float topLight=.53+.47*n.y;
-       detail+=float3(.0017,.013,.022)*down*day*(.21+topLight*topLight);
+       detail+=float3(.0041,.029,.046)*down*day*(.21+topLight*topLight);
        detail+=float3(.011,.052,.062)*down*day*(.17+.76*facing)*pow(grazing,3.);
     }
     float3 col=detail*trans+fog;
@@ -335,7 +335,10 @@ SubShader {
     col+=float3(.051,.089,.094)*dust*waterLight*day;
     // Slight gain compensation at depth and lens edge falloff.
     float vignette=1.-.316*smoothstep(.06,.51,dot(uv-.5,uv-.5));
-    col=finish(col*vignette*(1.062+1.19*smoothstep(8.,121.,dive)));
+    // Dark adaptation for a night watch. Compensate the close silhouette
+    // and the moonlit surface without making distant hulls glow.
+    float adaptation=1.+1.53*(1.-smoothstep(.26,.83,day));
+    col=finish(col*vignette*adaptation*(1.062+1.19*smoothstep(8.,121.,dive)));
     col+=float3(.0009,.0031,.0062)+(rnd-.5)*.00136;
     return float4(col,1.);
  }
@@ -343,4 +346,3 @@ SubShader {
  }
 }
 }
-

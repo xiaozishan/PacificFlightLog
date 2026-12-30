@@ -54,7 +54,7 @@ public partial class Sortie {
    manualMarks[i,slot]=new Vector4(p.x,p.y,p.z,r);
  }
  void Wounds(float q) {
-   if(splitHull==null&&q>=0)splitHull=new Wreck(fleet[0].t);
+   if(splitHull==null&&q>=0)splitHull=new Wreck(fleet[0].t,TouchMode&&q<19);
    splitHull?.Update(q);
    for(int j=0;j<10;j++){
      var s=fleet[j];var ch=scars[j];ch.count=0;

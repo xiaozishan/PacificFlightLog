@@ -33,8 +33,8 @@ public partial class Sortie {
        if(flatTop)sea.carrier=flatTop.transform;
        return;
     }
-    if(harbor!=null)Destroy(harbor.obj);
-    if(detachment)Destroy(detachment);
+    if(harbor!=null){harbor.obj.SetActive(false);Destroy(harbor.obj);}
+    if(detachment){detachment.SetActive(false);Destroy(detachment);}
     portKey=mission;harbor=new Ports(mission);
     detachment=new GameObject("Historical aircraft and ships • "+opDates[mission]);
     victim=flatTop=null;staff=null;

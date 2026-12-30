@@ -9,6 +9,7 @@ using UnityEngine.Rendering;
 public static class ShipBuild {
  [MenuItem("TenGo/Build Windows")]
  public static void Run(){
+    PlayerSettings.bundleVersion="1.3.0";
     PlayerSettings.companyName="Sea Log";
     PlayerSettings.SplashScreen.show=false;
     PlayerSettings.productName="TEN-GO 1945";

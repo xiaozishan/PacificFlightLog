@@ -79,7 +79,7 @@ public partial class Sortie{
     if(callTimer>0)Label(callText,cx-443,h-181,886,22,paper,1,null,true,true);
     if(CanWatchLaunch&&!contact)Label(launchWatch?"F3 / V  返回     ·     Y  接手":"F3  舰艏固定机位",w-482,h-121,436,17,amber,2,null,true,true);
     }
-    if(mapOpen){if(mission==0)Chart();else PortChart();}
+
     if(photoLight>0)Box(0,0,w,h,Alpha(Color.white,photoLight));
  }
  void Chart(){
@@ -183,7 +183,10 @@ public partial class Sortie{
  }
  void UISize(float width,float height){scale=Min(width/1600f,height/900f);w=width/scale;h=height/scale;}
  void DrawUI(){
+   if(briefing){BriefingPage();return;}
+   if(mapOpen){BoardPanel();return;}
    if(settings||help)Panel();
+   else if(mode==Mode.Fleet)FleetPanel();
    else if(mode==Mode.Intro)StoryPanel();
    else if(mode==Mode.Home)HomeUI();
    else if(mode==Mode.Film)FilmPanel();

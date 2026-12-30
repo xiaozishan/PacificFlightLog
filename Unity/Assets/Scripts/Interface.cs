@@ -11,7 +11,7 @@ public partial class Sortie {
  bool help,photoFlash;float filmBar,photoLight;Vector3 pivot;float radius;
  string nextPhoto;
  RenderTexture guiTest;
- Material proofInk;
+ Material proofInk,proofImage;
  static Color ink=new Color(.023f,.051f,.065f),paper=new Color(.975f,.963f,.9f),aqua=new Color(.54f,.92f,.92f),amber=new Color(1,.66f,.29f),light=new Color(.79f,.865f,.866f),crimson=new Color(1,.325f,.227f);
  static Color Alpha(Color c,float a){c.a=a;return c;}
  Texture2D Ramp(int kind){
@@ -35,6 +35,7 @@ public partial class Sortie {
     shade=Ramp(0);fadeTop=Ramp(1);fadeBottom=Ramp(2);hoop=Ramp(3);dotDisc=Ramp(4);
     sea.Quality(PlayerPrefs.GetInt("quality",TouchMode?0:2));muted=PlayerPrefs.GetInt("silent",0)>0;
     guide=PlayerPrefs.GetInt("guide",1)>0;
+    sea.Shutter(PlayerPrefs.GetInt("motionBlur",TouchMode?1:2));
     if(Switch("showcase")!=null)StartCoroutine(UICheck());
  }
  static readonly string[] extraItems={"b25b","b25d","kate","trainer","cv8","akagi","maru","bb48","bb43","bb46","bb37"};
@@ -83,6 +84,11 @@ public partial class Sortie {
     if(!TouchMode&&Down(KeyCode.F11))Screen.fullScreen=!Screen.fullScreen;
     if(Down(KeyCode.B))sound.Volume((sound.music+1)%3);
     if(Down(KeyCode.U)){muted=!muted;PlayerPrefs.SetInt("silent",muted?1:0);}
+    if(mapOpen){BoardTick(dt);return;}
+    if((mode==Mode.Air||mode==Mode.Fleet||mode==Mode.Home)&&Down(KeyCode.M)&&!settings&&!help){
+       ShowBoard();return;
+    }
+    if(mode==Mode.Fleet){FleetTick(dt);return;}
     if(mode==Mode.Intro){
        if(Down(KeyCode.Escape))Menu();else IntroTick(dt);
        sound.Mix(muted,paused,(int)mode,0,0,0);
@@ -157,7 +163,9 @@ public partial class Sortie {
  }
  void Box(float x,float y,float W,float H,Color c,Texture tex=null){
     if(guiTest){
-       ProofStart(tex?tex:Texture2D.whiteTexture,c);
+       if(!proofImage)proofImage=Hangar.ShaderMat("ProofImage");
+       proofImage.mainTexture=tex?tex:Texture2D.whiteTexture;proofImage.SetPass(0);GL.Begin(GL.QUADS);
+       GL.Color(QualitySettings.activeColorSpace==ColorSpace.Linear?c.linear:c);
        ProofVertex(Vector2.up,x,y);ProofVertex(Vector2.one,x+W,y);ProofVertex(Vector2.right,x+W,y+H);ProofVertex(Vector2.zero,x,y+H);
        GL.End();return;
     }
@@ -169,7 +177,10 @@ public partial class Sortie {
        GL.PushMatrix();GL.MultMatrix(Matrix4x4.TRS(new Vector3(x,y,0),Quaternion.Euler(0,0,angle),Vector3.one));
        Box(0,0,len,thick,c);GL.PopMatrix();return;
     }
-    var m=GUI.matrix;GUIUtility.RotateAroundPivot(angle,new Vector2(x,y));Box(x,y,len,thick,c);GUI.matrix=m;
+    // Compose the line transform in GUI units. RotateAroundPivot converts
+    // the pivot twice when our safe-area UI is scaled on a phone.
+    var m=GUI.matrix;GUI.matrix=m*Matrix4x4.TRS(new Vector3(x,y,0),Quaternion.Euler(0,0,angle),Vector3.one);
+    Box(0,0,len,thick,c);GUI.matrix=m;
  }
  void Ring(float x,float y,float radius,Color c,bool filled=false){Box(x-radius,y-radius,radius*2,radius*2,c,filled?dotDisc:hoop);}
  Vector2 mouse=>guiTest?new Vector2(-1,-1):Event.current.mousePosition;
@@ -201,24 +212,25 @@ public partial class Sortie {
  void Panel(){
    Backdrop();float x=w*.5f-421,y=h*.5f-332;
    Box(x,y,842,664,Alpha(ink,.975f));Box(x,y,6,664,amber);
-   Label(help?"飞行与任务":"画面与声音",x+53,y+64,460,39,paper,0,serif,true);
+   Label(help?mode==Mode.Fleet?"岗位与操纵":"飞行与任务":"画面与声音",x+53,y+64,460,39,paper,0,serif,true);
    if(Btn("返回   Esc",x+650,y+36,145,50))help=settings=false;
    if(help){
     string[,] rows={{"鼠标 / 右键 / C","指向希望飞往的方向，机头跟随白圈。右键放大，按住 C 环视。"},{"W / S · 滚轮","增减油门。甲板起飞加至满油门，离舰后保持爬升。"},{"A / D · Q / E · ↑ / ↓","左滚 / 右滚，方向舵，拉杆 / 推杆。Shift 短时加力。"},{"G · F · H","起落架、襟翼、俯冲减速板。离舰后及时收轮和襟翼。"},{"左键 · R · 空格","机枪或机炮、成对发射火箭、投放主挂载或侦察摄影。"},{"V · X · M","切换尾追、座舱、仪表。X 指向大和号，M 打开战术膝板。"},{"Y · T · J","切换托管、改变仿真速度、离舰后跳到接敌点。"},{"P · Tab · F11 · U / B","暂停、隐藏界面、全屏、静音 / 配乐。Esc 打开菜单。"},{"F4U / SB2C","压制防空或俯冲轰炸。投弹预测环为可关闭的辅助显示。"},{"TBM / F6F","15–75 m 低空平飞投雷，或对正目标在 2.55 km 内摄影。"}};
     if(TouchMode){
        rows=new string[,]{{"飞行方向","拖动屏幕中部指向目标，或推动左侧摇杆直接拉杆与横滚。"},{"出发","上拉最左侧油门至 100%，等待甲板引导员发出放飞信号。"},{"离舰之后","轻拉起爬升，收起落架和襟翼。托管会自动执行。"},{"舰艏视角","从第一架起飞到最后一架离舰均可观看，点返回继续操纵。"},{"视角 / 环视","点视角切换。按住环视并滑动，松手回正。"},{"攻击","按住开火扫射，点火箭或投弹。低空平飞时投雷。"},{"托管 / 接手","托管时可看航线，点接手手动飞行。"},{"航渡 / 接敌","点击倍速改变时间流速，点接敌可略过巡航。"},{"膝板","在地图中点选单位、岗位，或浏览其他海域。"},{"图鉴","单指旋转模型，双指捏合放大或缩小。"}};
     }
+    if(mode==Mode.Fleet)rows=WatchHelp();
     for(int j=0;j<rows.GetLength(0);j++){
      float t=y+138+47*j;Box(x+54,t-23,737,1,Alpha(light,.13f));Label(rows[j,0],x+54,t,244,18,amber,0,null,true);Label(rows[j,1],x+263,t,535,16,light);
     }
-    Label(TouchMode?"左侧拉动油门，圆盘控制俯仰与横滚。滑动空白处指向，按住环视拖动视线。":"战斗阶段压缩时间。个人任务与舰队的历史结局分别结算。",x+53,y+624,740,16,aqua);
+    Label(mode==Mode.Fleet?"选择任务岗位即可接管。同一海域内换人时，原单位的弹药、航速和损伤都会保留。":TouchMode?"左侧拉动油门，圆盘控制俯仰与横滚。滑动空白处指向，按住环视拖动视线。":"战斗阶段压缩时间。个人任务与舰队的历史结局分别结算。",x+53,y+624,740,16,aqua);
    }else{
-     string[] title={"渲染质量","天气","显示","辅助标记","声音","配乐   B"};
-     string[][] opts={new[]{"性能","均衡","精细"},new[]{"史料天气","晴朗","风雨"},new[]{"窗口","全屏","4K"},new[]{"关闭","开启"},new[]{"静音","开启"},new[]{"关闭","轻柔","标准"}};
-     int[] sel={sea.level,sea.weather,Screen.width>=3840?2:Screen.fullScreen?1:0,guide?1:0,muted?0:1,sound.music};
+     string[] title={"渲染质量","天气","显示","辅助标记","声音","配乐   B","动态模糊"};
+     string[][] opts={new[]{"性能","均衡","精细"},new[]{"史料天气","晴朗","风雨"},new[]{"窗口","全屏","4K"},new[]{"关闭","开启"},new[]{"静音","开启"},new[]{"关闭","轻柔","标准"},new[]{"关闭","轻微","标准"}};
+     int[] sel={sea.level,sea.weather,Screen.width>=3840?2:Screen.fullScreen?1:0,guide?1:0,muted?0:1,sound.music,sea.shutter};
      if(TouchMode){title[2]="帧率";opts[2]=new[]{"自适应","30 帧","60 帧"};sel[2]=sea.phone.cadence;title[5]="配乐";}
-     for(int i=0;i<6;i++){
-       float ty=y+135+i*65;Label(title[i],x+55,ty,180,21,paper);
+     for(int i=0;i<opts.Length;i++){
+       float ty=y+128+i*59;Label(title[i],x+55,ty,180,21,paper);
        for(int j=0;j<opts[i].Length;j++)if(Btn(opts[i][j],x+232+186*j,ty-24,170,50,sel[i]==j)){
          if(i==0){sea.Quality(j);PlayerPrefs.SetInt("quality",j);}
          if(i==1)sea.weather=j;
@@ -226,6 +238,7 @@ public partial class Sortie {
          else if(i==2){if(j==0)Screen.SetResolution(1600,900,FullScreenMode.Windowed);else if(j==1)Screen.SetResolution(Display.main.systemWidth,Display.main.systemHeight,FullScreenMode.FullScreenWindow);else Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);}
          if(i==3){guide=j==1;PlayerPrefs.SetInt("guide",j);}
          if(i==5)sound.Volume(j);
+         if(i==6){sea.Shutter(j);PlayerPrefs.SetInt("motionBlur",j);}
          if(i==4){muted=j==0;PlayerPrefs.SetInt("silent",muted?1:0);}
        }
      }

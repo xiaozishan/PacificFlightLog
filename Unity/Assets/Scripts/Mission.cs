@@ -30,6 +30,9 @@ public partial class Sortie {
  GameObject Ship(int n){if(other[n]==null)other[n]=Hangar.Get(hullId[n]);if(n==0)sea.carrier=other[n].transform;return other[n];}
  void ClearOther(){foreach(var v in other)if(v)v.SetActive(false);}
  void HideAll(){
+    sea.blur?.Reset();sea.blurReady=false;
+    if(mode==Mode.Fleet)StopWatch();
+    ClearBoard();
     EndPlayerLaunch();
     foreach(var a in fleet)a.obj.SetActive(false);ClearOther();foreach(var r in squad)if(r!=null)r.obj.SetActive(false);HideWings();
     fx.Begin();fx.End();if(exhibit)exhibit.SetActive(false);craft.obj.SetActive(false);if(backup!=null)backup.obj.SetActive(false);
@@ -41,7 +44,7 @@ public partial class Sortie {
  partial void SetUp(){
    backup=craft;fx=new ActionFX(cam);sound=gameObject.AddComponent<Sounding>();sound.Init();
    for(int i=0;i<squad.Length;i++){squad[i]=new Rig(Hangar.Get(i<3?"f4ul":i==3?"tbml":"sb2cl"));if(i<3)AirNumber.Mark(squad[i].obj,111+i);squad[i].obj.SetActive(false);squad[i].Pose(0);}
-   SetupScars();if(!TouchMode)SetupWings();Recordings();InitUI();FilmInit();
+   SetupScars();if(!TouchMode)SetupWings();Recordings();InitUI();FilmInit();ReviewWatches();
    if(Switch("launchcheck")!=null)CheckPlayerLaunch();
    else if(Switch("verify")!=null){simTest=true;TestNav();}
    else if(Switch("campaign")!=null){simTest=true;TestHistory();}

@@ -56,7 +56,8 @@ public sealed class MobileRender {
         stressed=ratio>1.21f||surge>frames*.33f?stressed+1:0;
         relaxed=ratio<1.06f&&surge<frames*.09f?relaxed+1:0;
         elapsed=sum=surge=0;frames=0;
-        if(movingControl)return;
+        // Avoid a resolution switch during a gesture unless pressure persists.
+        if(movingControl&&stressed<4)return;
         int next=step;
         if(stressed>=2&&step<3)next++;
         else if(relaxed>=7&&step>0)next--;

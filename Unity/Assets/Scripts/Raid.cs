@@ -10,13 +10,15 @@ public partial class Sortie {
  List<Track> shot=new List<Track>();List<Strike> sparks=new List<Strike>();
  Rig[] ai=new Rig[42];Vector3[] loci=new Vector3[42];float[] smoke=new float[42];
  int lost;
- void SetupWings(){
-   if(ai[0]!=null)return;
-   for(int i=0;i<ai.Length;i++){
-     ai[i]=new Rig(Hangar.Get(i<14?"f4ul":i<26?"sb2cl":"tbml"));ai[i].Pose(0);ai[i].obj.SetActive(false);
-   }
+ void BuildRaider(int i){
+   if(ai[i]!=null)return;
+   ai[i]=new Rig(Hangar.Get(i<14?"f4ul":i<26?"sb2cl":"tbml"));ai[i].Pose(0);ai[i].obj.SetActive(false);
  }
- void HideWings(){if(ai[0]==null)return;foreach(var a in ai)a.obj.SetActive(false);}
+ void SetupWings(){
+   if(ai[ai.Length-1]!=null)return;
+   for(int i=0;i<ai.Length;i++)BuildRaider(i);
+ }
+ void HideWings(){if(ai[0]==null)return;foreach(var a in ai)if(a!=null)a.obj.SetActive(false);}
  void Fire(int k){
     if(dead||!contact||type==3)return;
     if(k==0&&f.rounds>=(type==0?6:2)&&guns<=0){
@@ -237,6 +239,3 @@ public partial class Sortie {
  }
  void ReconWing(float q){for(int i=0;i<2;i++){var a=squad[i];a.obj.SetActive(true);a.t.SetPositionAndRotation(f.pos+f.attitude*new Vector3(75+i*56,87,13-i*130)+Airstream.Drift(q,i)*2,f.attitude*Airstream.Buffeting(q,i));a.Pose(q);a.Gear(1,0);}}
 }
-
-
-

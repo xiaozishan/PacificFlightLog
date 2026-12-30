@@ -1187,8 +1187,7 @@ public sealed class Deckhand
         for(int i=0;i<2;i++){
            float s=i==0?-1:1,u=t-(i==0?.058f:0);
            var baseAnkle=rest[leg[i,3]]+V(s*.047f,0,s*.092f);
-           Pin(leg[i,1],leg[i,2],leg[i,3],baseAnkle,V(s*.1f,0,1));
-           bones[leg[i,3]].rotation=obj.transform.rotation*Quaternion.Euler(0,s*11,0);
+           Plant(i,new Footfall{ankle=baseAnkle,yaw=s*11},V(s*.1f,0,1));
            float up=Beat(.82f,1.81f,3.54f,4.13f,u),start=Beat(.1f,.89f,5.44f,6.43f,u);
            float sweep=Beat(3.54f,3.99f,5.01f,5.88f,u);
            float down=Beat(3.42f,3.91f,5.28f,6.51f,u);
@@ -1256,6 +1255,190 @@ public sealed class Deckhand
         float x=ankle.x-hip.x,z=ankle.z-hip.z;
         return ankle.y+Sqrt(Max(0,length*length-x*x-z*z))-(hip.y-rest[sacrum].y);
     }
+
+    // A sole stays in the ship's own horizontal frame from touchdown to the
+    // next lift. Work locally even when the carrier is kilometres from origin.
+    // These anchors are ankle projections, not mesh or pelvis pivots.
+    struct StepFrame {
+        public Footfall left,right;
+        public float body,shoulders,gaze,load,dip,brace,arm;
+        public bool interactive;
+        public Footfall Get(float s)=>s<0?left:right;
+        public void Set(float s,Footfall foot){if(s<0)left=foot;else right=foot;}
+    }
+    static Quaternion Yaw(float degrees)=>Quaternion.Euler(0,degrees,0);
+    static Vector3 Flat(Vector3 v)=>V(v.x,0,v.z);
+    static float Swing(float t){
+        // Smooth acceleration and braking around a broad, almost constant
+        // swing speed. A short toe-off/landing interval is vertical only.
+        float u=Clamp01((t-.054f)/.892f);
+        const float edge=.27f;
+        if(u<edge)return edge*RunIn(u/edge-.5f)/(1-edge);
+        if(u>1-edge)return 1-edge*RunIn((1-u)/edge-.5f)/(1-edge);
+        return (u-.5f*edge)/(1-edge);
+    }
+    static float Sole(float angle){
+        // Envelope of both the rubber outsole and the leather upper.
+        float s=Sin(angle*Deg2Rad),c=Cos(angle*Deg2Rad);
+        return .070f*c+.054f*s+Max(.137f*Abs(s),Sqrt(.019f*.019f*c*c+.139f*.139f*s*s));
+    }
+    static Footfall Stand(Vector3 p,float yaw,float s,float width=.154f,float split=.018f,float turnout=8){
+        return new Footfall{ankle=Flat(p)+Yaw(yaw)*V(s*width,.089f,s*split),yaw=yaw+s*turnout};
+    }
+    static Footfall Relative(Footfall f,Vector3 centre,float yaw){
+        f.ankle=Yaw(-yaw)*(f.ankle-Flat(centre));f.yaw=Mathf.DeltaAngle(yaw,f.yaw);return f;
+    }
+    static Footfall Transfer(Footfall old,Footfall next,float side,float t,float lift,float sweep,float bend){
+        if(t<=0)return old;
+        if(t>=1)return next;
+        float u=Swing(t),arch=Sin(t*PI);
+        // Lift before yawing. Freeze both position and orientation before the
+        // sole takes weight, so neither heel nor toe pivots on the planks.
+        float yaw=old.yaw+Mathf.DeltaAngle(old.yaw,next.yaw)*u;
+        Vector3 ankle=Vector3.Lerp(old.ankle,next.ankle,u);
+        float arc=4*u*(1-u);
+        ankle+=Yaw(yaw)*Vector3.right*(side*sweep*arc);
+        float pitch=bend*arc*(.34f+1.27f*Cos(PI*t));
+        ankle.y=Sole(pitch)+Lerp(old.ankle.y,next.ankle.y,u)-.089f
+                +lift*arch*arch*(1+.13f*Sin(2*PI*t));
+        return new Footfall{ankle=ankle,yaw=yaw,pitch=pitch};
+    }
+    // Unlike reaching for a control in world space, planted legs are solved
+    // entirely in mannequin space. A carrier's roll cannot destabilise the IK.
+    void Plant(int i,Footfall foot,Vector3 pole,float bodyYaw=0){
+        int a=leg[i,1],b=leg[i,2],c=leg[i,3];
+        Quaternion pelvis=bones[sacrum].localRotation;
+        Vector3 H=bones[sacrum].localPosition+pelvis*(rest[a]-rest[sacrum]);
+        Vector3 upper=rest[b]-rest[a],lower=rest[c]-rest[b];
+        float l=upper.magnitude,r=lower.magnitude;
+        Vector3 delta=foot.ankle-H;
+        float d=Clamp(delta.magnitude,Abs(l-r)+.0001f,l+r-.0001f);
+        Vector3 axis=delta.normalized;
+        float along=(l*l-r*r+d*d)/(2*d);
+        Quaternion track=Yaw(bodyYaw+.51f*Mathf.DeltaAngle(bodyYaw,foot.yaw));
+        Vector3 bend=Vector3.ProjectOnPlane(track*pole,axis).normalized;
+        Vector3 HK=axis*along+bend*Sqrt(Max(0,l*l-along*along));
+        Quaternion thigh=Quaternion.FromToRotation(track*upper,HK)*track;
+        Quaternion shin=Quaternion.FromToRotation(track*lower,delta-HK)*track;
+        bones[a].localRotation=Quaternion.Inverse(pelvis)*thigh;
+        bones[b].localRotation=Quaternion.Inverse(thigh)*shin;
+        bones[c].localRotation=Quaternion.Inverse(shin)*Quaternion.Euler(foot.pitch,foot.yaw,0);
+    }
+    static float Bearing(Footfall f,float s)=>f.yaw-8*s;
+
+    // Evaluate a finite sequence from its authored endpoints. The result is
+    // independent of the previous frame, shutter sample order, cuts or seeks.
+    static void Face(ref StepFrame frame,float t,float start,float beat,float from,float to,int count){
+        if(t<start-beat*.34f)return;
+        if(t>=start+beat*(count+.27f)){
+            frame.left=Stand(Vector3.zero,to,-1);frame.right=Stand(Vector3.zero,to,1);
+            frame.body=to;return;
+        }
+        float p=(t-start)/beat,sign=Sign(to-from);
+        for(int j=0;j<count;j++){
+            float u=p-j;
+            if(u<-.34f)break;
+            float side=(j&1)==0?sign:-sign;
+            float angle=Lerp(from,to,(j+1f)/(count-1));
+            var next=Stand(Vector3.zero,angle,side);
+            float swing=(u-.078f)/.831f;
+            var old=frame.Get(side);
+            var step=Transfer(old,next,side,swing,.051f+.009f*Sin(1.27f*j+beat*28),.022f,6.1f);
+            frame.Set(side,step);
+            float load=Beat(-.34f,.104f,.76f,1.27f,u);
+            frame.load-=side*load;
+            frame.dip+=.011f*load*(.6f+.4f*Cos(2*PI*Clamp01(u)));
+            frame.arm+=side*.37f*load;
+        }
+        float centre=(Bearing(frame.left,-1)+Bearing(frame.right,1))*.5f;
+        float arc=Lerp(from,to,Ease(.085f,count-.06f,p));
+        frame.body=Lerp(centre,arc,.76f);
+    }
+    static float RunIn(float q){
+        if(q<=-.5f)return 0;
+        if(q>=.5f)return q;
+        float u=q+.5f;return u*u*u*(1-.5f*u);
+    }
+    static Vector3 LeaveStation(ref StepFrame frame,float q,float anchorX,out float cycle,out float pace){
+        // Eleven placements followed by a gathering step. Both the centre of
+        // mass and the alternating landing points end exactly 5.43 m away.
+        const float beat=.421f,spacing=5.43f/11,heading=-30;
+        float p=(q-164.31f)/beat;
+        float d=spacing*(RunIn(p-.5f)-RunIn(p-11.5f));
+        Vector3 axis=Yaw(heading)*Vector3.forward;
+        pace=Ease(0,1,p)*(1-Ease(11,12,p));
+        cycle=(p-1)*PI;
+        for(int j=0;j<12;j++){
+            float t=p-j;
+            if(t<-.26f)break;
+            float s=(j&1)==0?-1:1;
+            float u=(t-.021f)/.951f;
+            var next=Stand(axis*(spacing*Min(11,j+1)),heading,s,j>=10?.154f:.124f,j>=10?.018f:0,j>=10?8:4);
+            // The exit path crosses the two starboard catapult runners.
+            // Match the contact patch to the tops of the rails modelled in
+            // carriers.js (deck +.063), then step clear of the raised slot.
+            if(j>=6&&j<=9){
+                float rail=10.63f+(j<8?.264f:-.264f);
+                Vector3 patch=Yaw(next.yaw)*V(s*.005f,0,.054f);
+                next.ankle.x=rail-anchorX-patch.x;
+                next.ankle.y+=.063f;
+            }
+            frame.Set(s,Transfer(frame.Get(s),next,s,u,j>=6?.103f:.074f,.014f,13));
+            frame.load-=s*.71f*Beat(-.26f,.174f,.7f,1.18f,t);
+        }
+        frame.dip-=.051f*Beat(6.20f,7.81f,10.1f,11.81f,p);
+        return d*axis;
+    }
+    public void PassingCrew(int station,float q,Vector3 anchor,float[] clearBow){
+        float side=station==4?-1:1,baseYaw=-side*161,now=q+1.93f*station;
+        float lane=(131.26f-anchor.z)/31;
+        int n=0;
+        while(n+1<clearBow.Length&&q>clearBow[n]+4.8f-lane)n++;
+        bool last=n+1==clearBow.Length;
+        float id=station*2.172f+n*1.86f;
+        float response=(station==4?-.083f:station==5?.126f:.047f)+.093f*Sin(id);
+        float pass=q-clearBow[n]+lane,t=pass-response;
+        float watch=baseYaw+side*(77+6*Cos(1.38f*id));
+        float beat=(station==4?.408f:station==5?.451f:.389f)+.027f*Sin(id+1.04f);
+        float begin=.39f-4*beat;
+        float look=baseYaw+side*116,shoulder=baseYaw+side*96;
+        float headGoal=Lerp(baseYaw,look,Ease(begin-.63f,-.11f,t));
+        float chestGoal=Lerp(baseYaw,shoulder,Ease(begin-.38f,.12f,t));
+        StepFrame frame=new StepFrame{left=Stand(Vector3.zero,baseYaw,-1),right=Stand(Vector3.zero,baseYaw,1),body=baseYaw};
+        Face(ref frame,t,begin,beat,baseYaw,watch,4);
+        if(!last){
+            float returnAt=1.27f+.18f*Cos(id*1.17f);
+            float period=.473f+.038f*Sin(1.71f*id);
+            headGoal=Lerp(headGoal,baseYaw,Ease(returnAt-.54f,returnAt+1.34f,t));
+            chestGoal=Lerp(chestGoal,baseYaw,Ease(returnAt-.32f,returnAt+1.54f,t));
+            Face(ref frame,t,returnAt,period,watch,baseYaw,4);
+        }else{
+            // The last aircraft clears the deck. Follow through towards the
+            // exit rather than winding back to the original watch position.
+            float start=station==7?163.31f:station==4?162.41f:163.06f;
+            int count=station==7?2:station==4?5:3;
+            float period=station==7?.404f:.459f;
+            headGoal=Lerp(headGoal,-30,Ease(start-.39f,start+(count-.67f)*period,q));
+            chestGoal=Lerp(chestGoal,-30,Ease(start-.23f,start+(count-.32f)*period,q));
+            Face(ref frame,q,start,period,watch,-30,count);
+        }
+        float phase=0,pace=0;
+        Vector3 shift=Vector3.zero;
+        if(station==7&&q>=164.18f)shift=LeaveStation(ref frame,q,anchor.x,out phase,out pace);
+        float brace=Beat(-.43f,.12f,.49f,1.53f,pass);
+        frame.brace=brace;
+        frame.shoulders=Clamp(chestGoal-frame.body,-34,34);
+        frame.gaze=Clamp(headGoal-frame.body-frame.shoulders,-46,46);
+        var tr=obj.transform;
+        tr.localPosition=anchor+shift;tr.localRotation=Yaw(frame.body);
+        frame.left=Relative(frame.left,shift,frame.body);
+        frame.right=Relative(frame.right,shift,frame.body);
+        frame.body=0;
+        gaitTime=float.NegativeInfinity;
+        Perform(now,phase,Vector3.forward,pace,0,-side*brace*.47f,4*Sin(now*.83f)-6*brace,0,frame);
+    }
+
+
     public void Walk(float seconds,float distanceWalked,float forwardSpeed,float strafeSpeed,
                      float lean,float lookPitch,float work){
         float dt=seconds-gaitTime,ds=distanceWalked-gaitMetres;
@@ -1277,24 +1460,282 @@ public sealed class Deckhand
         float metresPerCycle=stride*Max(.084f,moving);
         gaitPhase=Repeat(reset?distanceWalked/metresPerCycle:gaitPhase+Max(0,ds)/metresPerCycle,1);
         gaitTime=seconds;gaitMetres=distanceWalked;
-        float t=seconds,p=gaitPhase*2*PI,cycle=Cos(p),step=Sin(p);
-        float live=moving*(1-k),bank=gaitLean*(1-.84f*k);
+        StepFrame frame=new StepFrame{
+            left=Step(-1,gaitPhase,stride,contact,dir,moving,run,k),
+            right=Step(1,Repeat(gaitPhase+.5f,1),stride,contact,dir,moving,run,k)};
+        Locomote(ref frame,seconds,dt,reset,ds,forwardSpeed,strafeSpeed,k);
+        Perform(seconds,gaitPhase*2*PI,dir,moving,run,gaitLean,lookPitch,k,frame);
+    }
+
+    // Interactive locomotion. The caller retains the requested root transform
+    // and camera heading. This second, deck-space pair of feet is allowed to
+    // lag it: the support foot never uses the current transform as its anchor.
+    struct Boot {
+        public Footfall from,to;
+        public float begin,land,lift,sweep,bend,horizon,heading;
+        public bool busy;
+        public void Finish(float time){
+            if(!busy||time<land)return;
+            from=to;busy=false;
+        }
+        public float U(float time)=>busy?Clamp01((time-begin)/(land-begin)):0;
+        public Footfall At(float now,float side)=>busy?
+            Transfer(from,to,side,U(now),lift,sweep,bend):from;
+    }
+    struct Walking {
+        public Transform deck;
+        public Boot left,right;
+        public StepFrame repeat;
+        public float lastWork;
+        public Vector3 previous,correction;
+        public float follow,pathRate,bearing;
+        public float yaw,lastYaw,rate,next,side,lastMove,torso;
+        public bool turning,travelling;
+    }
+    Walking walk;
+    static float MidAngle(float a,float b)=>a+.5f*Mathf.DeltaAngle(a,b);
+    static float Direction(Quaternion rotation){
+        var v=rotation*Vector3.forward;return Atan2(v.x,v.z)*Rad2Deg;
+    }
+    static void Separate(ref Footfall boot,Footfall support,float side){
+        Vector3 axis=Yaw(MidAngle(boot.yaw,support.yaw))*Vector3.right;
+        float want=.165f+.139f*Abs(Sin(Mathf.DeltaAngle(boot.yaw,support.yaw)*Deg2Rad));
+        float room=side*Vector3.Dot(boot.ankle-support.ankle,axis);
+        if(room<want)boot.ankle+=side*(want-room)*axis;
+    }
+    static void Load(ref StepFrame f,ref Boot b,float time,float side,bool mobile){
+        if(!b.busy)return;
+        float u=b.U(time);
+        float pressure=Beat(0,.27f,.67f,1,u);
+        f.load-=side*pressure*(mobile?.41f:.91f);
+        if(!mobile){
+            f.dip+=.009f*pressure;
+            f.arm+=side*pressure*.29f;
+        }
+    }
+    static Footfall WorkFoot(Footfall posed,Footfall walking,float k,float yaw){
+        if(k<.0001f)return walking;
+        // The old pose includes an authored lifting arc and sole contact
+        // during a descent to one knee. Keep that transition exactly.
+        float sign=posed.ankle.x<0?-1:1;
+        Footfall rest=Stand(Vector3.zero,0,sign,.146f,.027f,9);
+        var basis=Yaw(yaw);
+        posed.ankle=basis*posed.ankle+(walking.ankle-basis*rest.ankle)*(1-k);
+        posed.yaw+=yaw;
+        posed.yaw+=Mathf.DeltaAngle(rest.yaw+yaw,walking.yaw)*(1-k);
+        posed.pitch+=walking.pitch*(1-k);
+        return posed;
+    }
+    void Locomote(ref StepFrame f,float time,float dt,bool reset,float ds,float forward,float strafe,float kneel){
+        var tr=obj.transform;var deck=tr.parent;
+        Vector3 at=Flat(tr.localPosition);
+        float desired=Direction(tr.localRotation);
+        Vector3 delta=at-walk.previous;
+        if(reset||walk.deck!=deck||delta.sqrMagnitude>1.31f){
+            walk=new Walking{deck=deck,yaw=desired,torso=desired,lastYaw=desired,previous=at,next=time,
+                lastMove=time-1,side=1};
+            walk.left.from=Stand(at,desired,-1);
+            walk.right.from=Stand(at,desired,1);
+            delta=Vector3.zero;dt=0;
+        }
+        dt=Max(0,dt);
+        float turn=Mathf.DeltaAngle(walk.lastYaw,desired);
+        bool moves=dt>0&&delta.sqrMagnitude>1e-11f;
+        if(!reset&&dt==0&&Abs(turn)<.0001f&&delta.sqrMagnitude<1e-11f&&walk.lastWork==kneel){
+            walk.follow=0;f=walk.repeat;return;
+        }
+        walk.lastWork=kneel;
+        // Existing portrait and equipment previews may animate in place,
+        // with only a distance accumulator and no moving scene transform.
+        if(!deck&&!moves&&Abs(turn)<.001f&&time-walk.lastMove>.35f&&!walk.turning&&
+           (ds>.00001f||reset&&(Abs(forward)+Abs(strafe)>.1f))){
+            walk.previous=at;walk.lastYaw=desired;
+            walk.repeat=f;return;
+        }
+        Vector3 v=moves?Vector3.ClampMagnitude(delta/dt,5.5f):Vector3.zero;
+        float speed=v.magnitude;
+        float bearing=Atan2(v.x,v.z)*Rad2Deg;
+        float pathDelta=walk.travelling?Mathf.DeltaAngle(walk.bearing,bearing):0;
+        walk.bearing=bearing;
+        walk.pathRate=dt>0?Lerp(walk.pathRate,Clamp(pathDelta/dt,-340,340),1-Exp(-dt*15)):0;
+        if(dt>0)walk.rate=Lerp(walk.rate,Clamp(turn/dt,-340,340),1-Exp(-dt*14));
+        walk.previous=at;walk.lastYaw=desired;
+        walk.left.Finish(time);walk.right.Finish(time);
+        bool translating=speed>.045f;
+        if(translating)walk.lastMove=time;
+        float lateral=Abs(strafe)/Max(.2f,Sqrt(forward*forward+strafe*strafe));
+        float run=Ease(1.68f,3.61f,speed);
+        float lead=Atan2(strafe,Max(.34f,Abs(forward)))*Rad2Deg*Ease(.51f,2.7f,speed)*.69f;
+        float facing=desired+lead;
+        float period=Lerp(.48f,.34f,Ease(.42f,1.92f,speed))-.123f*run-.103f*lateral*(1-.76f*run);
+        period=Min(period,.78f/Max(.01f,speed));
+        period=Min(period,Max(.154f,45f/Max(12,Max(Abs(walk.rate),Abs(walk.pathRate)))));
+        float width=.14f+.109f*lateral*(1-.46f*run);
+        float yawError=Mathf.DeltaAngle(walk.yaw,facing);
+        float errL=Abs(Mathf.DeltaAngle(Bearing(walk.left.to,-1),facing));
+        float errR=Abs(Mathf.DeltaAngle(Bearing(walk.right.to,1),facing));
+        if(!walk.left.busy)errL=Abs(Mathf.DeltaAngle(Bearing(walk.left.from,-1),facing));
+        if(!walk.right.busy)errR=Abs(Mathf.DeltaAngle(Bearing(walk.right.from,1),facing));
+        float left=(Stand(at,facing,-1).ankle-walk.left.from.ankle).magnitude;
+        float right=(Stand(at,facing,1).ankle-walk.right.from.ankle).magnitude;
+        if(kneel>.07f&&!translating)walk.turning=false;
+        else if(!translating&&!walk.left.busy&&!walk.right.busy){
+            if(!walk.turning&&(Abs(yawError)>15||Max(left,right)>.071f)){
+                walk.turning=true;
+                walk.side=Abs(yawError)>15?Sign(yawError):left>right?-1:1;
+                walk.next=time;
+            }
+            if(walk.turning){
+                if(Max(errL,errR)<7.5f&&Max(left,right)<.042f)walk.turning=false;
+                else if(errL+left*77>errR+right*77+6)walk.side=-1;
+                else if(errR+right*77>errL+left*77+6)walk.side=1;
+            }
+        }
+        bool first=translating&&!walk.travelling;
+        if(first){
+            walk.turning=false;walk.next=time;
+            walk.side=Abs(strafe)>.18f?Sign(strafe):left>right?-1:1;
+            if(walk.left.busy)walk.side=1;
+            if(walk.right.busy)walk.side=-1;
+        }
+        walk.travelling=translating;
+        // A running step may start shortly before the other foot lands.
+        // At walking pace, keep a short two-foot weight transfer.
+        float side=walk.side;
+        ref Boot next=ref (side<0?ref walk.left:ref walk.right);
+        ref Boot other=ref (side<0?ref walk.right:ref walk.left);
+        float lag=Vector3.Dot(at+Yaw(walk.yaw)*Vector3.right*(side*.132f)-next.from.ankle,v.normalized);
+        bool urgent=translating&&lag>.205f;
+        bool ready=!other.busy||translating&&run>.13f&&other.U(time)>(urgent?.48f:.59f);
+        if((translating||walk.turning)&&!next.busy&&ready&&(time>=walk.next||urgent)){
+            float beat=translating?period:.323f;
+            if(first)beat=Min(beat*.69f,.344f/Max(.15f,speed));
+            float duration=translating?beat*Lerp(.89f,1.29f,run):.315f;
+            float horizon=translating?duration+.5f*Max(.12f,2*period-duration):0;
+            Footfall support=other.busy?other.to:other.from;
+            float anchor=Bearing(support,-side);
+            float heading=anchor+Clamp(Mathf.DeltaAngle(anchor,facing+walk.rate*Min(.21f,beat*.54f)),-58,58);
+            float start=Min(time,Max(time-dt*.82f,walk.next));
+            next.begin=start;next.land=start+duration;next.busy=true;
+            next.lift=translating?.069f+.074f*run:.058f;
+            next.sweep=translating?.019f:.023f;
+            next.bend=translating?12f+run*4:6;
+            next.heading=heading;next.horizon=horizon;
+            next.to=Stand(at+Along(v,horizon-(time-start),walk.pathRate),heading,side,translating?width:.154f,translating?0:.018f,translating?5:8);
+            Separate(ref next.to,support,side);
+            walk.side=-side;walk.next=start+beat;
+        }
+        // Only steer a shoe before the landing phase, never its planted
+        // partner. This also responds to a sudden stop or backpedal.
+        for(int j=0;j<2;j++){
+            ref Boot moving=ref (j==0?ref walk.left:ref walk.right);
+            if(!moving.busy||moving.horizon<=0)continue;
+            float u=moving.U(time);if(u>=.71f)continue;
+            float sign=j==0?-1:1;
+            Boot stationary=j==0?walk.right:walk.left;
+            Footfall support=stationary.busy?stationary.to:stationary.from;
+            float heading=moving.heading+Clamp(Mathf.DeltaAngle(moving.heading,facing),-23,23);
+            var goal=Stand(at+Along(v,Max(0,moving.horizon+moving.begin-time),walk.pathRate),heading,sign,width,0,5);
+            Separate(ref goal,support,sign);
+            float follow=(1-Exp(-21*dt))*(1-Ease(.31f,.71f,u));
+            moving.to.ankle=Vector3.Lerp(moving.to.ankle,goal.ankle,follow);
+            moving.to.yaw+=Mathf.DeltaAngle(moving.to.yaw,goal.yaw)*follow;
+        }
+        var l=walk.left.At(time,-1);var r=walk.right.At(time,1);
+        ClearBoots(ref l,ref r);
+        float weight=MidAngle(l.yaw,r.yaw);
+        walk.yaw+=Mathf.DeltaAngle(walk.yaw,weight)*(1-Exp(-dt*28));
+        walk.torso+=Mathf.DeltaAngle(walk.torso,desired)*(1-Exp(-dt*10));
+        walk.follow=1-Exp(-dt*12);
+        f.interactive=kneel<.03f;
+        f.body=Mathf.DeltaAngle(desired,walk.yaw);
+        f.shoulders=Clamp(Mathf.DeltaAngle(walk.yaw,walk.torso),-30,30);
+        f.gaze=Clamp(Mathf.DeltaAngle(walk.yaw+f.shoulders,desired),-49,49);
+        Load(ref f,ref walk.left,time,-1,translating);
+        Load(ref f,ref walk.right,time,1,translating);
+        f.left=WorkFoot(f.left,Relative(l,at,desired),kneel,f.body);
+        f.right=WorkFoot(f.right,Relative(r,at,desired),kneel,f.body);
+        walk.repeat=f;
+    }
+
+
+    void ReachCentre(ref Vector3 root,Quaternion hip,Footfall left,Footfall right){
+        // During a change of pace, the body can lag the requested location for
+        // a fraction of a stride. Keep the planted shoes fixed and distribute
+        // the reach across the two legs, including any airborne clearance.
+        Vector3 l=Flat(left.ankle-hip*(rest[leg[0,1]]-rest[sacrum]));
+        Vector3 r=Flat(right.ankle-hip*(rest[leg[1,1]]-rest[sacrum]));
+        float a=.316f+Max(0,left.ankle.y-.089f),b=.316f+Max(0,right.ankle.y-.089f);
+        Vector3 c=Flat(root);
+        if((l-r).sqrMagnitude>(a+b)*(a+b)){
+            c=Vector3.Lerp(l,r,a/(a+b));
+        }else{
+            for(int i=0;i<3;i++){
+                c=l+Vector3.ClampMagnitude(c-l,a);
+                c=r+Vector3.ClampMagnitude(c-r,b);
+            }
+        }
+        Vector3 correction=Yaw(walk.lastYaw)*(c-Flat(root));
+        walk.correction=Vector3.Lerp(walk.correction,correction,walk.follow);
+        c=Flat(root)+Yaw(-walk.lastYaw)*walk.correction;
+        // Filter the release of pressure, then apply a looser hard bound.
+        // A hard acceleration cannot force a support heel to slide.
+        float ra=a+.097f,rb=b+.097f;
+        if((l-r).sqrMagnitude>=(ra+rb)*(ra+rb))c=Vector3.Lerp(l,r,ra/(ra+rb));
+        else for(int j=0;j<2;j++){
+            c=l+Vector3.ClampMagnitude(c-l,ra);
+            c=r+Vector3.ClampMagnitude(c-r,rb);
+        }
+        root.x=c.x;root.z=c.z;
+    }
+
+
+    static Vector3 Along(Vector3 velocity,float horizon,float rate){
+        float a=.5f*rate*horizon;
+        float b=a*Deg2Rad;
+        return Yaw(a)*velocity*(horizon*(Abs(b)<.001f?1:Sin(b)/b));
+    }
+    static void ClearBoots(ref Footfall left,ref Footfall right){
+        // Even an abrupt reversal cannot drag a planted boot out of the way.
+        // Adjust the lighter shoe in the air, using projected sole dimensions.
+        float a=Ease(.00065f,.007f,left.ankle.y-Sole(left.pitch));
+        float b=Ease(.00065f,.007f,right.ankle.y-Sole(right.pitch));
+        if(a+b<.0001f)return;
+        Vector3 axis=Yaw(MidAngle(left.yaw,right.yaw))*Vector3.right;
+        float d=Abs(Mathf.DeltaAngle(left.yaw,right.yaw))*Deg2Rad*.5f;
+        float gap=Vector3.Dot(right.ankle-left.ankle,axis);
+        float outwards=.014f+.129f*Cos(d)+.282f*Sin(d)-gap;
+        if(outwards<=0)return;
+        Vector3 n=axis*(outwards/Max(1,a+b));
+        left.ankle-=n*a;right.ankle+=n*b;
+    }
+
+    void Perform(float t,float p,Vector3 dir,float moving,float run,float lean,float lookPitch,float k,StepFrame frame){
+        float cycle=Cos(p),step=Sin(p),lateral=Abs(dir.x);
+        float live=moving*(1-k),bank=lean*(1-.84f*k);
         float breath=Sin(t*2.24f)+.21f*Sin(t*3.13f+.74f);
         float gust=Sin(t*1.26f+.3f)+.31f*Sin(t*2.53f);
         float wrench=Sin(t*6.8f+.37f*Sin(t*2.13f));
         float push=Sin(t*3.4f+.31f),effort=k*(.65f*wrench+.35f*push);
-        var left=Step(-1,gaitPhase,stride,contact,dir,moving,run,k);
-        var right=Step(1,Repeat(gaitPhase+.5f,1),stride,contact,dir,moving,run,k);
+        Footfall left=frame.left,right=frame.right;
 
-        float sway=-step*live;
-        float travel=cycle*live*dir.z;
+        float sway=frame.interactive?frame.load*(1+.39f*live):-.51f*step*live+frame.load;
+        float travel=cycle*live*dir.z+frame.arm;
+        if(frame.interactive){
+            cycle=Clamp((left.ankle.z-right.ankle.z)/(.48f+.155f*run),-1,1);
+            travel=cycle*live+frame.arm;
+            step=-frame.load;
+        }
         float twist=6.4f*travel+5.2f*live*dir.x+3.1f*bank;
         float hipPitch=2+3.5f*live+2.7f*run*live+5*k;
         float hipRoll=2.6f*sway-2*bank-1.2f*k;
-        Quaternion pelvis=Quaternion.Euler(hipPitch,twist,hipRoll);
+        Quaternion pelvis=Yaw(frame.body)*Quaternion.Euler(hipPitch,twist,hipRoll);
         Vector3 root=rest[sacrum]+V(.029f*sway+.024f*bank+.007f*gust*(1-live),
-            -.025f-(.025f-.006f*run+.013f*lateral)*live-.022f*live*Cos(2*p)+.0026f*breath,.012f*live*dir.z);
+            -.025f-(.025f-.006f*run+.013f*lateral)*live-.022f*live*(2*cycle*cycle-1)+.0026f*breath,.012f*live*dir.z);
         root=Vector3.Lerp(root,V(-.026f,.525f+.003f*push,-.079f+.006f*wrench),k);
+        root+=V(.041f*frame.load,-frame.dip-.023f*frame.brace,0);
+        root=Yaw(frame.body)*root;
+        if(frame.interactive)ReachCentre(ref root,pelvis,left,right);
         // Lower the pelvis before the two-link solve. This prevents the
         // trailing heel from skating when a boot is close to full extension.
         float maxHeight=float.PositiveInfinity;
@@ -1308,13 +1749,13 @@ public sealed class Deckhand
         bones[sacrum].localPosition=root;bones[sacrum].localRotation=pelvis;
 
         float down=Clamp(lookPitch,-48,68);
-        float bend=Lerp(3.1f+5.3f*live+4*run*live+.78f*gust+down*.125f,32,k)+2*effort;
-        float shoulderTurn=-13.3f*travel+6.3f*bank+2.7f*effort;
+        float bend=7.2f*frame.brace+Lerp(3.1f+5.3f*live+4*run*live+.78f*gust+down*.125f,32,k)+2*effort;
+        float shoulderTurn=frame.shoulders-13.3f*travel+6.3f*bank+2.7f*effort;
         float roll=-6*bank-2.7f*dir.x*live-1.55f*sway;
         Rotate(waist,bend*.59f,shoulderTurn*.46f,roll*.68f);
         Rotate(thorax,bend*.41f+breath*.68f,shoulderTurn*.54f+1.15f*gust,roll*.32f);
         float gaze=Lerp(down,56+2*wrench,k)-hipPitch-bend;
-        float headTurn=Clamp(10*bank+7*dir.x*live-shoulderTurn-twist+2.33f*gust,-35,35);
+        float headTurn=Clamp(frame.gaze+10*bank+7*dir.x*live-shoulderTurn+frame.shoulders-twist+2.33f*gust,-54,54);
         Rotate(neck,gaze*.64f+.74f*step*live,headTurn*.71f,-.43f*(hipRoll+roll));
         Rotate(occiput,gaze*.36f-.68f*breath,headTurn*.29f+1.1f*effort,-.31f*(hipRoll+roll));
         Rotate(lowerJaw,.35f+.33f*breath+.81f*run+.63f*effort,0,0);
@@ -1329,17 +1770,16 @@ public sealed class Deckhand
             var foot=i==0?left:right;
             var pole=V(side*(.16f+.13f*lateral*live)+.23f*live*dir.x,0,1);
             pole=Vector3.Lerp(pole,i==0?V(-.21f,.17f,1):V(.05f,-.74f,.68f),k);
-            Pin(leg[i,1],leg[i,2],leg[i,3],foot.ankle,pole);
-            bones[leg[i,3]].rotation=rig.rotation*Quaternion.Euler(foot.pitch,foot.yaw,0);
+            Plant(i,foot,pole,frame.body);
 
             // Counter-swing the shoulder girdle and keep elbows flexed on
             // the run. An arm further out on the windward side balances a turn.
             float swing=-side*travel;
-            float abduct=2+5*lateral*live+Max(0,-side*bank)*8+1.1f*gust+4*k;
+            float abduct=2+5.7f*frame.brace+5*lateral*live+Max(0,-side*bank)*8+1.1f*gust+4*k;
             Rotate(arm[i,0],-1.3f*live,-side*(1.5f+2*k),side*(.22f*abduct+2*run*live));
             Rotate(arm[i,1],2+21*swing+12*run*swing+6*run*live,
                    -side*(4+6*run*live),side*abduct*.78f+5*dir.x*step*live);
-            Rotate(arm[i,2],-7-13*live-39*run*live+8*swing+1.35f*breath,-side*4,0);
+            Rotate(arm[i,2],-7-14*frame.brace-13*live-39*run*live+8*swing+1.35f*breath,-side*4,0);
             Rotate(arm[i,3],-2+3*step*live,-side*4,side*6);
             if(k>0){
                 int a=arm[i,1],b=arm[i,2],c=arm[i,3];
@@ -1382,10 +1822,12 @@ public sealed class Deckhand
     }
     public void Pose(float time,float cue=-1){Body(time,cue);Folds();}
     void Body(float time,float cue){
+        gaitTime=float.NegativeInfinity;
         if(style==0){Director(time,cue);return;}
         float breathe=Mathf.Sin(time*2.59f),sway=Mathf.Sin(time*1.37f);
         float work=.5f+.5f*Mathf.Sin(time*1.65f);
         bool sit=style==3;
+        Rotate(sacrum,0,0,0);
         if(portrait!=null&&portrait.skin.isVisible){
            float t=Mathf.Repeat(time+style*.527f,3.9f);
            portrait.Act(0,Mathf.Exp(-620*(t-.9f)*(t-.9f)),.5f*sway,.22f+work*.32f);
@@ -1419,7 +1861,7 @@ public sealed class Deckhand
             Rotate(leg[i,1],sit?-85:0,0,s*(sit?1:0));
             Rotate(leg[i,2],sit?84:0,0,0);
             Rotate(leg[i,3],0,s*(sit?3:8),0);
-            if(!sit){Pin(leg[i,1],leg[i,2],leg[i,3],rest[leg[i,3]]+V(.025f*s,0,.051f*s),V(.1f*s,0,1));bones[leg[i,3]].rotation=obj.transform.rotation*Quaternion.Euler(0,s*9,0);}
+            if(!sit)Plant(i,new Footfall{ankle=rest[leg[i,3]]+V(.025f*s,0,.051f*s),yaw=s*9},V(.1f*s,0,1));
             for(int j=0;j<5;j++){
                 float curve=style==0?4+2*breathe:style==1?22+8*work:style==3?43:32;
                 if(j==0)curve*=.53f;

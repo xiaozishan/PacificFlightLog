@@ -51,6 +51,11 @@ public partial class Sortie {
     View(p,a.t.position-side*(3.93f*factor),37.5f+Sin(.14f*u)*.6f,-3);
  }
  void Depart(bool ai,bool skip=false){
+    if(briefing)return;
+    if(UseBriefing){StartCoroutine(Briefing(opTitles[mission],opDates[mission],FlightPreparation(ai,skip)));return;}
+    GoFlying(ai,skip);
+ }
+ void GoFlying(bool ai,bool skip){
     Launch(ai,skip);if(mission==0)Air(.002f,false);else HistoryStep(.002f,false);
     develop=1.78f;sea.paper=1;
  }
@@ -99,9 +104,10 @@ public partial class Sortie {
     if(Entry("操纵说明",x+278,y+588,253,50))help=true;
     if(Entry("大和号纪录片   02′49″",x,y+665,259,52,false,20))Cinema();
     if(Entry("舰机与人员图鉴",x+278,y+665,253,52))Museum(0);
-    if(Entry("重播序章",x,y+765,165,42,false,18))Intro();
-    if(Entry("设置",x+184,y+765,158,42,false,18))settings=true;
-    if(Entry("退出",x+356,y+765,175,42,false,18))Application.Quit();
+    if(Entry("海空接管",x,y+749,180,61,true,22))ShowBoard();
+    if(Entry("重播序章",x+191,y+752,141,55,false,18))Intro();
+    if(Entry("设置",x+340,y+752,89,55,false,18))settings=true;
+    if(Entry("退出",x+439,y+752,92,55,false,18))Application.Quit();
     float rx=w-202;
     Ring(rx,y+178,55,Alpha(seal,.72f));Ring(rx,y+178,49,Alpha(seal,.67f));
     Label(mission==3?"日  方":"美  方",rx-51,y+167,102,20,seal,1,writing,true);

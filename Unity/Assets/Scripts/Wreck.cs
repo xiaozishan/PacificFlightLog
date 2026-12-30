@@ -107,7 +107,10 @@ public class Wreck {
     static Transform Child(Transform parent,string name) {
         Transform t=new GameObject(name).transform;t.SetParent(parent,false);return t;
     }
-    public Wreck(Transform ship) {
+    // The mobile version cuts the same geometry during the flight in small
+    // batches. No worker threads touch Unity meshes, transforms or materials.
+    IEnumerator<int> cutting;
+    public Wreck(Transform ship,bool incremental=false) {
         hull=ship;
         var originals=ship.GetComponentsInChildren<MeshFilter>(true);
         broken=Child(ship,"Magazine rupture").gameObject;
@@ -118,15 +121,30 @@ public class Wreck {
         inside=Hangar.ShaderMat("Armor");
         inside.name="Fractured steel";inside.SetFloat("_Cull",0);
         inside.SetFloat("_Gloss",.26f);inside.SetFloat("_Metal",.54f);
+        cutting=PrepareMeshes(originals).GetEnumerator();
+        if(!incremental)Advance(double.PositiveInfinity);
+    }
+    public bool Ready=>cutting==null;
+    public void Advance(double ms){
+        if(cutting==null)return;
+        double end=Time.realtimeSinceStartupAsDouble+ms*.001;
+        do{
+            if(!cutting.MoveNext()){
+                cutting.Dispose();cutting=null;
+                state=-1;Reset();return;
+            }
+        }while(Time.realtimeSinceStartupAsDouble<end);
+    }
+    IEnumerable<int> PrepareMeshes(MeshFilter[] originals){
         foreach(var f in originals){
+            if(!f || f.transform.parent!=hull)continue;
             var mesh=f.sharedMesh;
             if(!mesh || !mesh.isReadable || !f.gameObject.activeSelf) continue;
             var r=f.GetComponent<MeshRenderer>();
             if(!r || mesh.subMeshCount==0 || mesh.GetTopology(0)!=MeshTopology.Triangles)continue;
-            Cut(f,r,mesh);
+            foreach(int progress in Cut(f,r,mesh))yield return progress;
         }
         if(skins.Count!=0)BuildInterior();
-        Reset();
     }
 
     static float Crack(float x,float y) {
@@ -153,7 +171,7 @@ public class Wreck {
         m.vertices=points;m.RecalculateNormals();m.RecalculateBounds();
         m.UploadMeshData(true);return m;
     }
-    void Cut(MeshFilter filter,MeshRenderer renderer,Mesh source) {
+    IEnumerable<int> Cut(MeshFilter filter,MeshRenderer renderer,Mesh source) {
         var tr=hull.worldToLocalMatrix*filter.transform.localToWorldMatrix;
         var inv=tr.inverse;
         var p=source.vertices;var n=source.normals;var col=source.colors;var tex=source.uv;
@@ -162,6 +180,7 @@ public class Wreck {
         var d1=new Vector3[count];var d2=new Vector3[count];
         bool changed1=false,changed2=false;
         for(int i=0;i<count;i++){
+            if((i&2047)==0)yield return i;
             var a=tr.MultiplyPoint3x4(p[i]);
             var b=Dent(a,false);var c=Dent(b,true);
             d1[i]=inv.MultiplyPoint3x4(b);d2[i]=inv.MultiplyPoint3x4(c);
@@ -171,6 +190,7 @@ public class Wreck {
                 tex.Length==count?tex[i]:Vector2.zero,col.Length==count?col[i]:Color.white);
         }
         var aft=changed1?Deformed(source,d1,"After deck strike"):source;
+        if(changed1)yield return count;
         var both=changed2?Deformed(source,d2,"Port side breach"):aft;
         skins.Add(new Skin{filter=filter,renderer=renderer,whole=source,aft=aft,both=both,visible=renderer.enabled});
         var mats=renderer.sharedMaterials;
@@ -178,6 +198,7 @@ public class Wreck {
             int[] ix=source.GetTriangles(sub);
             var main=new Batch(count);var bow=new Batch(count);var flap=new Batch(count);
             for(int i=0;i<ix.Length;i+=3) {
+                if(i%9216==0)yield return i;
                 int a=ix[i],b=ix[i+1],c=ix[i+2];
                 if(side[a]>=0||side[b]>=0||side[c]>=0) {
                     flap.Clip(v,ix,i,side,true);
@@ -188,6 +209,7 @@ public class Wreck {
                 }
             }
             main.Build(pieces[0],source.name,mats[sub]);
+            yield return count;
             bow.Build(pieces[1],source.name,mats[sub]);
             flap.Build(pieces[2],source.name,mats[sub]);
         }
@@ -290,6 +312,7 @@ public class Wreck {
         t.SetPositionAndRotation(hull.TransformPoint(pivot)+shift-rot*pivot,rot);
     }
     public void Update(float clock) {
+        if(!Ready&&clock>=19)Advance(double.PositiveInfinity);
         int phase=clock<19?0:clock<27?1:clock<224?2:3;
         Select(phase);
         if(phase!=3 || skins.Count==0)return;
@@ -318,4 +341,3 @@ public class Wreck {
         }
     }
 }
-

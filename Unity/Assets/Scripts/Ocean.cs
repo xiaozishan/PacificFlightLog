@@ -9,12 +9,20 @@ public class Ocean : MonoBehaviour {
  public Transform carrier,submarine;
  public bool mobile,underwater;
  public MobileRender phone;
+ public FlightBlur blur;
+ public bool blurReady;
+ public int shutter;
+ public void Shutter(int strength){
+    shutter=Clamp(strength,0,2);
+    if(blur==null)blur=new FlightBlur(lens);
+    blur.Configure(shutter,mobile);
+ }
  public Transform underBoat;
  public float underSpeed,underTime;
  Subsea deep;
  public System.Collections.Generic.List<SeaPawn> zone;
  float[] nearest=new float[10];
- void OnDestroy(){phone?.Dispose();spectrum?.Dispose();deep?.Dispose();}
+ void OnDestroy(){blur?.Dispose();phone?.Dispose();spectrum?.Dispose();deep?.Dispose();}
  public Camera lens;public Light key;public int level=2;public int weather;
  public float rain,cloud,visibility,wind,day=1,exposure=.94f;
  public Vector3 breeze,sun;
@@ -133,7 +141,8 @@ public class Ocean : MonoBehaviour {
     }
     Shader.SetGlobalVectorArray("_Wake",wake);Shader.SetGlobalVectorArray("_Dims",dims);
     if(mobile&&!studio)phone.Apply(waves,Shader.GetGlobalFloat("_Chrono"),p,wake,dims);
-    post.SetFloat("_Exposure",exposure);post.SetFloat("_Rain",studio?0:rain);post.SetVector("_SunUV",lens.WorldToViewportPoint(p+sun*500));
+    bool indoor=lens.cullingMask==(1<<27)||lens.cullingMask==(1<<28);
+    post.SetFloat("_Exposure",indoor?1.21f:exposure);post.SetFloat("_Rain",studio||indoor?0:rain);post.SetVector("_SunUV",lens.WorldToViewportPoint(p+sun*500));
  }
  void OnRenderImage(RenderTexture src,RenderTexture dest){
    if(underwater&&underBoat){
@@ -141,9 +150,12 @@ public class Ocean : MonoBehaviour {
       deep.Render(src,dest,lens,underBoat,underTime,Max(0,-lens.transform.position.y),underSpeed);return;
    }
    if(!post){Graphics.Blit(src,dest);return;}
-   if(paper<=.001f||!sketch){Graphics.Blit(src,dest,post);return;}
+   if(!blurReady&&(paper<=.001f||!sketch)){Graphics.Blit(src,dest,post);return;}
    var tmp=RenderTexture.GetTemporary(src.width,src.height,0,src.format);
-   Graphics.Blit(src,tmp,post);sketch.SetFloat("_Paper",paper);Graphics.Blit(tmp,dest,sketch);
-   RenderTexture.ReleaseTemporary(tmp);
+   try{
+     Graphics.Blit(src,tmp,post);
+     if(blurReady){blurReady=false;blur.Render(tmp,dest);}
+     else {sketch.SetFloat("_Paper",paper);Graphics.Blit(tmp,dest,sketch);}
+   }finally{RenderTexture.ReleaseTemporary(tmp);}
  }
 }

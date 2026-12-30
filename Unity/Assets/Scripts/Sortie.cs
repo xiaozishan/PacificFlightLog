@@ -23,7 +23,7 @@ public partial class Sortie:MonoBehaviour {
     int width=Min(wide,MobileWidth(level));int height=RoundToInt((float)width*high/wide/2)*2;
     if(Screen.width!=width||Screen.height!=height)Screen.SetResolution(width,height,FullScreenMode.FullScreenWindow);
  }
- void OnApplicationQuit(){Cargo.Close();}
+ void OnApplicationQuit(){KillSea();DisposeBoard();Cargo.Close();}
  void Start(){
     TouchMode=Application.isMobilePlatform||Switch("touch")!=null;
     if(TouchMode){
@@ -35,6 +35,7 @@ public partial class Sortie:MonoBehaviour {
     Debug.Log("TEN-GO / "+SystemInfo.graphicsDeviceName);
     cam=new GameObject("Lens").AddComponent<Camera>();cam.gameObject.AddComponent<AudioListener>();
     sea=cam.gameObject.AddComponent<Ocean>();sea.Init();
+    if(TouchMode)VoyageLod.lens=cam;
     for(int j=0;j<10;j++)fleet[j]=new Vessel(j);
     craft=new Rig(Hangar.Get("f4u"));f=new Flight();
     capture=Switch("plates");staging=capture!=null;
@@ -86,11 +87,31 @@ public partial class Sortie:MonoBehaviour {
     Vector3 to=ctr-p;Vector3 right=Vector3.Cross(Vector3.up,to).normalized;
     cam.nearClipPlane=.28f;View(p,ctr-right*3.39f+Vector3.up*.4f,36,-4);
  }
+ int cachedView=-1,cachedRole=-1;Mode sceneAtLastFrame;
+ void LateUpdate(){
+    if(!sea||!cam||staging||guiTest||simTest||briefing)return;
+    if(TouchMode){
+        if(!paused&&!mapOpen&&((mode==Mode.Air&&mission==0&&type!=3)||mode==Mode.Film)){
+            if(splitHull==null)splitHull=new Wreck(fleet[0].t,true);
+            if(!splitHull.Ready)splitHull.Advance(3.1);
+        }
+        bool active=mode==Mode.Air||mode==Mode.Film||mode==Mode.Fleet||mode==Mode.Intro;
+        if(VoyageLod.enabledForScene!=active)VoyageLod.enabledForScene=active;
+        VoyageLod.focus=mode==Mode.Fleet&&own!=null?own.tr:null;
+    }
+    bool inside=view!=0&&(mode==Mode.Air||mode==Mode.Fleet||mode==Mode.Film);
+    bool pure=mode==Mode.Fleet&&view!=0&&(job==Station.Scope||Guns||job==Station.Photo||job==Station.Rear);
+    bool live=mode==Mode.Air||mode==Mode.Film||mode==Mode.Intro||mode==Mode.Fleet;
+    bool allow=live&&!pure&&!paused&&!settings&&!help&&!mapOpen&&!sea.underwater&&sea.paper<.001f;
+    if(cachedView!=view||sceneAtLastFrame!=mode||cachedRole!=(int)job)sea.blur?.Reset();
+    cachedView=view;cachedRole=(int)job;sceneAtLastFrame=mode;
+    sea.blurReady=sea.blur!=null&&sea.blur.Prepare(allow,inside,Time.unscaledDeltaTime,sea.phone?.step??0);
+ }
  void Update(){
-    if(staging)return;
+    if(staging||briefing)return;
     var dt=Min(.06f,Time.unscaledDeltaTime);
     if(TouchMode)MobileInput();
-    if(mode==Mode.Home){real+=dt;LogbookScene(real);}
+    if(mode==Mode.Home&&!mapOpen){real+=dt;LogbookScene(real);}
     if(TouchMode)sea.phone.Budget(Time.unscaledDeltaTime,!paused&&!mapOpen&&mode!=Mode.Home&&mode!=Mode.Report&&mode!=Mode.Showcase,Input.touchCount>0);
     Tick(dt);sea.Place(fleet,mode==Mode.Showcase);
  }

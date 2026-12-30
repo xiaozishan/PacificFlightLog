@@ -34,8 +34,8 @@ public static class FlightAndroid {
         PlayerSettings.companyName="Sea Log";
         PlayerSettings.productName="太平洋飞行日志";
         PlayerSettings.SetApplicationIdentifier(named,"com.sealog.pacific.ten1945");
-        PlayerSettings.bundleVersion="1.2.0";
-        PlayerSettings.Android.bundleVersionCode=120;
+        PlayerSettings.bundleVersion="1.3.0";
+        PlayerSettings.Android.bundleVersionCode=130;
         PlayerSettings.defaultInterfaceOrientation=UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToPortrait=false;
         PlayerSettings.allowedAutorotateToPortraitUpsideDown=false;

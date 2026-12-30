@@ -25,7 +25,7 @@ public sealed class SeaPawn {
     public bool Carrier=>hull>=10&&hull<=21||hull==29||hull==30;
     public float Length=>Air?(id=="b25b"||id=="b25d"?16.13f:id=="mariner"?24.33f:id=="jake"?11.3f:id=="kate"?10.3f:id=="tbm"?12.48f:id=="sb2c"?11.18f:10.21f):drive!=null?drive.length:100;
     public float Beam=>Air?(id=="mariner"?35.97f:id=="jake"?14.5f:pilot!=null?pilot.span:12.5f):drive!=null?drive.beam:12;
-    public int ready=1023,reloadIndex,side,count,mode,flightNo;
+    public int ready=1023,selectedTube,reloadIndex,side,count,mode,flightNo;
     public readonly float[] tubeTimes=new float[10];
     public Transform[] tubes;
     public Transform scope,bridge;

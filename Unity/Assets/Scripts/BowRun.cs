@@ -158,28 +158,11 @@ public partial class Sortie {
     cam.transform.SetPositionAndRotation(head,dir*jitter*Airstream.Camera(q,33,.51f+load*.32f));
  }
  void DirectPassingCrew(int i,float q,Deckhand a){
+    var anchor=Stations[i];anchor.y=DeckHeight;
+    a.obj.transform.localPosition=anchor;
     if(i==0){a.Pose(q,Cue(q));return;}
-    float now=q+1.93f*i;
-    var tr=a.obj.transform;
-    if(i==7||i==4||i==5){
-       float side=i==4?-1:1,baseZ=Stations[i].z;
-       float stride=i==7?1.19f:.93f;
-       float end=S(162.83f,165.8f,q);
-       float distance=Min(5.43f,Airstream.Bend(q-164.7f,.44f)*stride);
-       if(i!=7)distance=0;
-       float facing=-side*161;
-       float lean=0;
-       for(int n=0;n<15;n++){
-          float pass=q-ClearBow[n]+(131.26f-baseZ)/31;
-          float near=S(-1.35f,.46f,pass)*(1-S(.84f,3.51f,pass));
-          facing+=side*116*near;
-          lean=Max(lean,S(-.4f,.12f,pass)*(1-S(.49f,1.53f,pass)));
-       }
-       tr.localRotation=Quaternion.Euler(0,LerpAngle(facing,-30,end),0);
-       tr.localPosition=Stations[i]+Quaternion.Euler(0,-30,0)*Vector3.forward*distance;
-       a.Walk(now,distance,i==7?stride*S(164.26f,165.14f,q)*(1-S(168.93f,169.44f,q)):0,0,-side*lean*.47f,
-                  4*Sin(now*.83f)-6*lean,.21f*lean);
-    }else a.Pose(now,i==3?Max(0,Cue(q)-1.1f):-1);
+    if(i==7||i==4||i==5)a.PassingCrew(i,q,anchor,ClearBow);
+    else a.Pose(q+1.93f*i,i==3?Max(0,Cue(q)-1.1f):-1);
  }
  void LaunchSequence(float q){
     sea.LaunchSun(q);

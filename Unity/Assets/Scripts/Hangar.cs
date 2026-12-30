@@ -54,7 +54,8 @@ public static class Hangar {
        Buffer.BlockCopy(readBlock,0,destination,done,count);done+=count;
     }
  }
- public static GameObject Get(string id){
+ public static void LoadModel(string id){if(!sources.ContainsKey(id))Source(id);}
+ static GameObject Source(string id){
     GameObject root;
     if(!sources.TryGetValue(id,out root)){
        string src=Path.Combine(Application.streamingAssetsPath,id);
@@ -117,7 +118,13 @@ public static class Hangar {
        }
        root=tree[0].gameObject;root.name=id;root.SetActive(false);sources[id]=root;
     }
-    var clone=Object.Instantiate(root);clone.name=id;clone.SetActive(true);return clone;
+    return root;
+ }
+ public static GameObject Get(string id){
+    var root=Source(id);
+    var clone=Object.Instantiate(root);clone.name=id;clone.SetActive(true);
+    if(Sortie.TouchMode)VoyageLod.Attach(clone,id);
+    return clone;
  }
 }
 public class Rig {
@@ -275,4 +282,3 @@ public class Rig {
     Spin("needleHydraulic",-90+Mathf.Clamp01(f.rpm/1800)*137);Spin("needleVolt",-65+(f.rpm>550?28:20)*3.25f);
  }
 }
-
