@@ -30,18 +30,20 @@ public partial class Sortie {
  GameObject Ship(int n){if(other[n]==null)other[n]=Hangar.Get(hullId[n]);if(n==0)sea.carrier=other[n].transform;return other[n];}
  void ClearOther(){foreach(var v in other)if(v)v.SetActive(false);}
  void HideAll(){
+    EndPlayerLaunch();
     foreach(var a in fleet)a.obj.SetActive(false);ClearOther();foreach(var r in squad)if(r!=null)r.obj.SetActive(false);HideWings();
     fx.Begin();fx.End();if(exhibit)exhibit.SetActive(false);craft.obj.SetActive(false);if(backup!=null)backup.obj.SetActive(false);
     RestoreHull();ClearExtra();HideInterlude();Lock(false);
  }
- void Lock(bool b){bool l=b&&!staging;Cursor.lockState=l?CursorLockMode.Locked:CursorLockMode.None;Cursor.visible=!l;}
+ void Lock(bool b){bool l=b&&!staging&&!TouchMode;Cursor.lockState=l?CursorLockMode.Locked:CursorLockMode.None;Cursor.visible=!l;}
  partial void ClearExtra();
  partial void People(float sec,bool atSea);
  partial void SetUp(){
    backup=craft;fx=new ActionFX(cam);sound=gameObject.AddComponent<Sounding>();sound.Init();
    for(int i=0;i<squad.Length;i++){squad[i]=new Rig(Hangar.Get(i<3?"f4ul":i==3?"tbml":"sb2cl"));if(i<3)AirNumber.Mark(squad[i].obj,111+i);squad[i].obj.SetActive(false);squad[i].Pose(0);}
-   SetupScars();SetupWings();Recordings();InitUI();FilmInit();
-   if(Switch("verify")!=null){simTest=true;TestNav();}
+   SetupScars();if(!TouchMode)SetupWings();Recordings();InitUI();FilmInit();
+   if(Switch("launchcheck")!=null)CheckPlayerLaunch();
+   else if(Switch("verify")!=null){simTest=true;TestNav();}
    else if(Switch("campaign")!=null){simTest=true;TestHistory();}
    else if(!staging&&!guiTest)Intro();
  }
@@ -64,10 +66,14 @@ public partial class Sortie {
    f.flaps=true;f.throttle=ai?1:0;f.rpm=840;f.map=11;f.heat=128;f.vel=Vector3.zero;
    if(type!=0){f.rockets=0;f.rounds=type==1?400:type==2?800:2400;}if(type==3)f.bomb=0;
    if(startHere||type==3){Enter(false);}
-   else{Formation(0,0);Note(ai?"编队托管 · 自动离舰后加速巡航":"长按 W 加油门至全功率，沿甲板中线起飞",8);}
+   else if(type==0&&(!simTest||launchCheck)){
+      BeginPlayerLaunch();Formation(0,0);
+      Note(ai?"自动放飞  ·  F3 舰艏观测    /    V 切换视角":"长按 W 推满油门，等候放飞手势    /    F3 舰艏观测",8);
+   }else{Formation(0,0);Note(ai?"编队托管 · 自动离舰后加速巡航":"长按 W 加油门至全功率，沿甲板中线起飞",8);}
    sea.Conditions(real,0,ClockHour,contact?1:0);Lock(true);
  }
  void Enter(bool arrival){
+   EndPlayerLaunch();
    ClearOther();ClearExtra();contact=true;deck=false;gearUp=true;gear=1;flap=0;rate=0;t=0;
    foreach(var a in fleet)a.Sail(type==3?-52:0,0,0);
    if(!arrival){
@@ -83,11 +89,14 @@ public partial class Sortie {
  }
  void Formation(float clock,float dt){
    if(contact)return;float d=travel;
-   if(d>17500){ClearOther();return;}
+   if(d>17500&&!launchWatch){ClearOther();return;}
    Quaternion rot=Quaternion.Euler(0,course,0);
    for(int i=0;i<12;i++){
-     Vector3 local=i==0?new Vector3(1.6f,0,109):new Vector3((i%2==1?-1:1)*(1090+200*i),0,(i%3-1)*1100+(i/4)*2500);
      var hull=Ship(i);hull.SetActive(true);
+     if(i==0&&vfLaunch){
+        hull.transform.SetPositionAndRotation(CarrierCentre(clock),CarrierRotation(clock));continue;
+     }
+     Vector3 local=i==0?new Vector3(1.6f,0,109):new Vector3((i%2==1?-1:1)*(1090+200*i),0,(i%3-1)*1100+(i/4)*2500);
      hull.transform.SetPositionAndRotation(origin+rot*(local+Vector3.forward*clock*14.1f),rot*Quaternion.Euler(.18f*Sin(clock*.51f),0,.39f*Sin(clock*.73f+i)));
    }
  }
@@ -109,7 +118,7 @@ public partial class Sortie {
  }
  void Lose(string why){if(dead)return;dead=true;result=why;lossTime=0;Note(why);}
  void Navigate(float dt){
-   if(deck){DeckStep(dt);return;}
+   if(deck){if(vfLaunch)PlayerRoll(dt);else DeckStep(dt);return;}
    airTime+=dt;float d=Remaining;
    if(!contact){
      if(auto){
@@ -119,7 +128,7 @@ public partial class Sortie {
        var courseVec=(destination-f.pos).normalized*f.speed;
        f.aimYaw=Bearing(courseVec-sea.breeze*S(18,60,airTime));
        f.aimPitch=Clamp((cruise-f.pos.y)*.064f,-6,8);f.throttle=f.speed<108?1:.79f;
-       if(airTime>22&&rate==0&&resume==0&&d>9000)rate=3;
+       if(!launchWatch&&airTime>22&&rate==0&&resume==0&&d>9000)rate=3;
      }
      if(d<9500)rate=0;
    }else if(auto)Instructor(dt);
@@ -130,11 +139,12 @@ public partial class Sortie {
       roll=Axis(KeyCode.D,KeyCode.A);rd=Axis(KeyCode.E,KeyCode.Q);el=Axis(KeyCode.UpArrow,KeyCode.DownArrow);
    }
    var wind=sea.breeze;
+   if(vfLaunch&&airTime<3.4f)wind=Vector3.Lerp(Vector3.Project(wind,Route),wind,S(0,3.4f,airTime));
    wind+=Airstream.Wind(airTime,sea.rain,f.pos.y);
-   f.Step(dt,roll,el,rd,!auto&&Input.GetKey(KeyCode.LeftShift),wind,airTime);
+   f.Step(dt,roll,el,rd,!auto&&K(KeyCode.LeftShift),wind,airTime);
    if(!contact){
      travel=range-Remaining;
-     if(f.pos.sqrMagnitude>7.2e7f){Vector3 shift=new Vector3(f.pos.x,0,f.pos.z);origin-=shift;destination-=shift;f.pos-=shift;}
+     if(!launchWatch&&f.pos.sqrMagnitude>7.2e7f){Vector3 shift=new Vector3(f.pos.x,0,f.pos.z);origin-=shift;destination-=shift;f.pos-=shift;}
      if(Remaining<5750)Enter(true);
      if(Remaining>range+25000)Lose("偏离编队航线");
    }else{
@@ -145,7 +155,7 @@ public partial class Sortie {
    }
    if(f.pos.y<2)Lose("触海");if(f.hp<=0)Lose("机体失去控制");
  }
- static float Axis(KeyCode plus,KeyCode minus)=>(Input.GetKey(plus)?1:0)-(Input.GetKey(minus)?1:0);
+
  void Instructor(float dt){
     Vector3 target=Target;float d=Remaining;
     bool torp=type==2&&f.bomb==1,bomber=type==1&&f.bomb==1;
@@ -181,29 +191,29 @@ public partial class Sortie {
     if(f.pos.y<25)f.aimPitch=12;
  }
  void PilotInput(float dt){
-    if(Input.GetKeyDown(KeyCode.Y)){auto=!auto;rate=0;resume=0;f.aimPitch=f.pitch;f.aimYaw=f.yaw;Note(auto?"已交给飞行教官 · Y 接管":"手动操纵");}
-    if(Input.GetKeyDown(KeyCode.V))view=(view+1)%(type==3?2:3);
-    if(Input.GetKeyDown(KeyCode.G)&&!deck)gearUp=!gearUp;
-    if(Input.GetKeyDown(KeyCode.F))f.flaps=!f.flaps;
-    if(Input.GetKeyDown(KeyCode.H)&&type==1)f.brake=!f.brake;
-    if(Input.GetKeyDown(KeyCode.M))mapOpen=!mapOpen;
-    if(Input.GetKeyDown(KeyCode.T)&&!deck){rate=(rate+1)%(contact?2:4);resume=1;if(rate>0)auto=true;}
-    if(Input.GetKeyDown(KeyCode.J)&&!contact&&!deck){if(mission==0)Enter(false);else Gate();}
-    if(Input.GetKeyDown(KeyCode.X)&&contact){f.aimYaw=Bearing(Target-f.pos);f.aimPitch=Slope(Target-f.pos);}
-    bool look=Input.GetKey(KeyCode.C);
-    float dx=Input.GetAxisRaw("Mouse X"),dy=Input.GetAxisRaw("Mouse Y");
+    if(vfLaunch&&LaunchInput())return;
+    if(Down(KeyCode.Y)){auto=!auto;rate=0;resume=0;f.aimPitch=f.pitch;f.aimYaw=f.yaw;Note(auto?"已交给飞行教官 · Y 接管":"手动操纵");}
+    if(Down(KeyCode.V))view=(view+1)%(type==3?2:3);
+    if(Down(KeyCode.G)&&!deck)gearUp=!gearUp;
+    if(Down(KeyCode.F)&&(!vfLaunch||!deck))f.flaps=!f.flaps;
+    if(Down(KeyCode.H)&&type==1)f.brake=!f.brake;
+    if(Down(KeyCode.T)&&!deck){rate=(rate+1)%(contact?2:4);resume=1;if(rate>0)auto=true;}
+    if(Down(KeyCode.J)&&!contact&&!deck){if(mission==0)Enter(false);else Gate();}
+    if(Down(KeyCode.X)&&contact){f.aimYaw=Bearing(Target-f.pos);f.aimPitch=Slope(Target-f.pos);}
+    bool look=K(KeyCode.C);
+    float dx=AX,dy=AY;
     if(look){lookX=Clamp(lookX+2*dx,-160,160);lookY=Clamp(lookY-dy*2,-60,68);}else{lookX=lookY=0;}
     if(auto)return;
     if(!look){
       f.aimYaw=Repeat(f.aimYaw+dx*1.42f,360);f.aimPitch=Clamp(f.aimPitch+dy*1.42f,-78,79);
     }
-    if(Input.GetKey(KeyCode.UpArrow)||Input.GetKey(KeyCode.DownArrow)){f.aimPitch=f.pitch;f.aimYaw=f.yaw;}
-    f.throttle=Clamp01(f.throttle+dt*(Axis(KeyCode.W,KeyCode.S)+Axis(KeyCode.LeftShift,KeyCode.LeftControl))*.65f+Input.mouseScrollDelta.y*.048f);
+    if(Abs(Axis(KeyCode.UpArrow,KeyCode.DownArrow))>.08f){f.aimPitch=f.pitch;f.aimYaw=f.yaw;}
+    f.throttle=Clamp01(f.throttle+dt*(Axis(KeyCode.W,KeyCode.S)+Axis(KeyCode.LeftShift,KeyCode.LeftControl))*.65f+Wheel*.048f);
     if(!deck){
-      if(mission!=0){if(Input.GetKeyDown(KeyCode.Space))Drop();if(Input.GetMouseButton(0)&&mission==2)HistoryGuns();return;}
-      if(Input.GetMouseButton(0)&&guns<=0&&type!=3)Fire(0);
-      if(Input.GetKeyDown(KeyCode.R))Fire(1);
-      if(Input.GetKeyDown(KeyCode.Space)){if(type==3)Photograph();else Fire(2);}
+      if(mission!=0){if(Down(KeyCode.Space))Drop();if(Held(0)&&mission==2)HistoryGuns();return;}
+      if(Held(0)&&guns<=0&&type!=3)Fire(0);
+      if(Down(KeyCode.R))Fire(1);
+      if(Down(KeyCode.Space)){if(type==3)Photograph();else Fire(2);}
     }
  }
  void Air(float dt,bool inputs=true){
@@ -217,27 +227,32 @@ public partial class Sortie {
         if(t>=238||type==3&&t>78){Finish();break;}
      }
      Navigate(sub);Ballistic(sub);
+     if(launchWatch&&(dead||LaunchClock>=LongDeck))LeaveLaunchWatch();
    }
    if(mode!=Mode.Air)return;
    if(!contact)Formation(elapsed,dt);
    sea.day=1;sea.Conditions(real,0,contact?ClockHour:Lerp(10.1f,12.5f,Clamp01(travel/range)),contact?1:travel/range);
-   craft.t.SetPositionAndRotation(f.pos,f.attitude);
-   craft.Pose(real,view==1||view==2&&type!=3,f.rockets,f.bomb==1,f.aileron,f.elevator,f.rudder);
-   craft.Gear(gear,flap);craft.Meters(f,ClockHour);
+   craft.t.SetPositionAndRotation(f.pos,vfLaunch&&!dead?PlayerRotation():f.attitude);
+   craft.Pose(real,!launchWatch&&(view==1||view==2&&type!=3),f.rockets,f.bomb==1,f.aileron,f.elevator,f.rudder);
+   craft.Gear(gear,flap);
+   if(vfLaunch)PlayerWheels();
+   craft.Meters(f,ClockHour);
    FlightCam(dt);
    fx.Begin();
    if(contact){
       if(type!=3)Raid(t,duration,true);else{foreach(var a in fleet)Stack(a);ReconWing(t);}
    }else{
-      if(travel<17500)fx.Stack(Ship(0).transform.TransformPoint(12,32,-15),sea.breeze-Route*13,3.7f,real,false,7);
-      CrossWing();
+      if(travel<17500||launchWatch)fx.Stack(Ship(0).transform.TransformPoint(12,32,-15),sea.breeze-Route*13,3.7f,real,false,7);
+      if(vfLaunch)JoinLaunchFlight();else CrossWing();
    }
    Traces(duration);Condense(duration);
-   People(real,contact);fx.End();
+   if(vfLaunch)PlayerDeck();else People(real,contact);
+   fx.End();
    if(dead){fx.Burst(f.pos,16,lossTime);fx.End();}
  }
  void FlightCam(float dt){
-    bool zoom=!staging&&Input.GetMouseButton(1);
+    if(launchWatch&&!dead){BowCamera(Ship(0).transform);return;}
+    bool zoom=!staging&&Held(1);
     cam.nearClipPlane=view==1||view==2&&type!=3?.026f:.25f;Vector3 p=f.pos;
     Quaternion head=Quaternion.Euler(deck?4:-f.pitch,f.yaw,-f.bank*.28f);
     if(view==0){
@@ -245,7 +260,8 @@ public partial class Sortie {
        float dist=type==0?19:22;var c=p+head*new Vector3(0,2.43f,-dist);c.y=Max(deck?18.6f:2.8f,c.y);
        cam.transform.SetPositionAndRotation(c,head);cam.fieldOfView=zoom?27:54;
     }else if(type!=3){
-       cam.transform.SetPositionAndRotation(craft.t.TransformPoint(Eye),f.attitude*Quaternion.Euler((view==1?5:32)+lookY,lookX,0));cam.fieldOfView=zoom?38:view==1?73:45;
+       cam.transform.SetPositionAndRotation(craft.t.TransformPoint(Eye),craft.t.rotation*Quaternion.Euler((view==1?5:32)+lookY,lookX,0));cam.fieldOfView=zoom?38:view==1?73:45;
+       if(vfLaunch&&deck&&view==1&&deckClock<10.6f&&!zoom&&lookX==0&&lookY==0)SignalLook();
     }else{
        cam.nearClipPlane=.22f;cam.transform.SetPositionAndRotation(p+f.forward*4.4f,f.attitude*Quaternion.Euler(lookY,lookX,0));cam.fieldOfView=zoom?25:62;
     }
@@ -272,6 +288,7 @@ public partial class Sortie {
    for(int j=1;j<times.Length;j++)if(sec<times[j])return Lerp(minute[j-1],minute[j],InverseLerp(times[j-1],times[j],sec));return 144;
  }
  void Finish(){
+   EndPlayerLaunch();
    success=!dead&&(type==3?photo>0:type==0?hitCount>0:heavyHits>0);if(!dead)result=success?"任务达成":"未达成个人目标";
    mode=Mode.Report;Lock(false);
  }
@@ -291,6 +308,3 @@ public partial class Sortie {
    Application.Quit();
  }
 }
-
-
-

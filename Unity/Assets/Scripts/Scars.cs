@@ -33,10 +33,10 @@ public partial class Sortie {
  int[] marks=new int[10];
  void SetupScars(){
    for(int i=0;i<10;i++)scars[i]=new Scorch(fleet[i].t);
-   splitHull=new Wreck(fleet[0].t);
+   if(!TouchMode)splitHull=new Wreck(fleet[0].t);
  }
  void RestoreHull(){
-    splitHull.Reset();for(int i=0;i<10;i++){scars[i].Reset();marks[i]=0;}
+    splitHull?.Reset();for(int i=0;i<10;i++){scars[i].Reset();marks[i]=0;}
  }
  void Char(Vessel ship,Vector3 position,int kind){
    var p=ship.t.InverseTransformPoint(position);int i=ship.index;
@@ -54,7 +54,8 @@ public partial class Sortie {
    manualMarks[i,slot]=new Vector4(p.x,p.y,p.z,r);
  }
  void Wounds(float q) {
-   splitHull.Update(q);
+   if(splitHull==null&&q>=0)splitHull=new Wreck(fleet[0].t);
+   splitHull?.Update(q);
    for(int j=0;j<10;j++){
      var s=fleet[j];var ch=scars[j];ch.count=0;
      if(j==0){

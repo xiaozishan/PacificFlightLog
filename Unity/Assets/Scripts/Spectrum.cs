@@ -12,9 +12,9 @@ public sealed class Spectrum {
      wrapMode=TextureWrapMode.Repeat,filterMode=FilterMode.Trilinear};
    rt.Create();return rt;
  }
- public Spectrum(){
+ public Spectrum(bool enable=true){
    Shader.SetGlobalFloat("_Spectral",0);
-   if(!SystemInfo.supportsComputeShaders||!SystemInfo.supports2DArrayTextures)return;
+   if(!enable||!SystemInfo.supportsComputeShaders||!SystemInfo.SupportsRandomWriteOnRenderTextureFormat(RenderTextureFormat.ARGBFloat)||!SystemInfo.supports2DArrayTextures)return;
    compute=Resources.Load<ComputeShader>("Shaders/OceanFFT");if(!compute)return;
    e=compute.FindKernel("Evolve");h=compute.FindKernel("Horizontal");v=compute.FindKernel("Vertical");s=compute.FindKernel("Surface");
    src=Make(false);tmp=Make(false);shape=Make(true);slope=Make(true);

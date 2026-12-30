@@ -5,7 +5,7 @@ using System.Collections;
 using static UnityEngine.Mathf;
 public partial class Sortie:MonoBehaviour {
  Camera cam;Ocean sea;Vessel[] fleet=new Vessel[10];Rig craft;Flight f;
- enum Mode {Home,Air,Showcase,Film,Report,Intro}
+ enum Mode {Home,Air,Showcase,Film,Report,Intro,Fleet}
  Mode mode=Mode.Home;
  float t,real,filmTime,offset;
  int view; bool auto,paused,muted,hide,guide=true;
@@ -14,9 +14,23 @@ public partial class Sortie:MonoBehaviour {
     var a=Environment.GetCommandLineArgs();int i=Array.IndexOf(a,"-"+key);return i>=0&&i<a.Length-1?a[i+1]:null;
  }
  string capture;bool staging;int testIndex;
- static bool TouchMode=Application.isMobilePlatform||Switch("touch")!=null;
+ public static bool TouchMode{get;private set;}
+ static int MobileWidth(int level)=>level==0?1280:level==1?1600:1920;
+ public static void ScreenFit(int level){
+    if(!Application.isMobilePlatform)return;
+    int wide=Max(Display.main.systemWidth,Display.main.systemHeight),high=Min(Display.main.systemWidth,Display.main.systemHeight);
+    if(wide<=0||high<=0)return;
+    int width=Min(wide,MobileWidth(level));int height=RoundToInt((float)width*high/wide/2)*2;
+    if(Screen.width!=width||Screen.height!=height)Screen.SetResolution(width,height,FullScreenMode.FullScreenWindow);
+ }
  void OnApplicationQuit(){Cargo.Close();}
  void Start(){
+    TouchMode=Application.isMobilePlatform||Switch("touch")!=null;
+    if(TouchMode){
+       Screen.orientation=ScreenOrientation.AutoRotation;
+       Input.multiTouchEnabled=true;
+       ScreenFit(PlayerPrefs.GetInt("quality",0));
+    }
     Cargo.Init();
     Debug.Log("TEN-GO / "+SystemInfo.graphicsDeviceName);
     cam=new GameObject("Lens").AddComponent<Camera>();cam.gameObject.AddComponent<AudioListener>();
@@ -75,9 +89,9 @@ public partial class Sortie:MonoBehaviour {
  void Update(){
     if(staging)return;
     var dt=Min(.06f,Time.unscaledDeltaTime);
+    if(TouchMode)MobileInput();
     if(mode==Mode.Home){real+=dt;LogbookScene(real);}
+    if(TouchMode)sea.phone.Budget(Time.unscaledDeltaTime,!paused&&!mapOpen&&mode!=Mode.Home&&mode!=Mode.Report&&mode!=Mode.Showcase,Input.touchCount>0);
     Tick(dt);sea.Place(fleet,mode==Mode.Showcase);
  }
 }
-
-

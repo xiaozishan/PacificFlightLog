@@ -7,6 +7,23 @@ using System.IO;
 using System;
 
 public static class FlightAndroid {
+    static void SoundBudget(){
+        foreach(var file in Directory.GetFiles("Assets/Resources","*.ogg")){
+            string id=Path.GetFileNameWithoutExtension(file);
+            if(!(id=="Voice"||id=="Homecoming"||id.StartsWith("Music")))continue;
+            var clip=AssetImporter.GetAtPath(file.Replace('\\','/')) as AudioImporter;
+            if(!clip)continue;
+            var current=clip.GetOverrideSampleSettings("Android");
+            var format=(id=="Voice"||id=="MusicDocument")?AudioClipLoadType.Streaming:AudioClipLoadType.CompressedInMemory;
+            if(clip.ContainsSampleSettingsOverride("Android")&&current.loadType==format)continue;
+            var options=clip.defaultSampleSettings;
+            options.compressionFormat=AudioCompressionFormat.Vorbis;
+            options.quality=.78f;
+            options.loadType=format;
+            clip.SetOverrideSampleSettings("Android",options);
+            clip.SaveAndReimport();
+        }
+    }
     [MenuItem("TenGo/Build Android")]
     public static void Run(){
         const string scene="Assets/Strait.unity";
@@ -43,6 +60,7 @@ public static class FlightAndroid {
         EditorUserBuildSettings.buildAppBundle=false;
         EditorUserBuildSettings.development=false;
         EditorUserBuildSettings.connectProfiler=false;
+        SoundBudget();
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scene,true)};
         AssetDatabase.SaveAssets();
         string target=Environment.GetEnvironmentVariable("TENGO_APK")??Path.GetFullPath("../dist/PacificFlightLog_Android.apk");

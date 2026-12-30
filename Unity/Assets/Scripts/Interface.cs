@@ -60,12 +60,12 @@ public partial class Sortie {
     HideAll();mode=Mode.Showcase;menuPage=0;cam.backgroundColor=new Color(.053f,.102f,.131f);Pick(i);Lock(false);
  }
  void MuseumUpdate(float dt){
-   if(Input.GetKeyDown(KeyCode.LeftArrow))Pick(modelNo-1);
-   if(Input.GetKeyDown(KeyCode.RightArrow))Pick(modelNo+1);
-   if(Input.GetMouseButton(0)&&Input.mousePosition.y>Screen.height*.17f&&Input.mousePosition.y<Screen.height*.84f){
-     ortho=0;az-=Input.GetAxisRaw("Mouse X")*3.2f;el=Clamp(el-Input.GetAxisRaw("Mouse Y")*2.8f,-81,81);spin=-1;
+   if(Down(KeyCode.LeftArrow))Pick(modelNo-1);
+   if(Down(KeyCode.RightArrow))Pick(modelNo+1);
+   if(Held(0)&&Input.mousePosition.y>Screen.height*.17f&&Input.mousePosition.y<Screen.height*.84f){
+     ortho=0;az-=AX*3.2f;el=Clamp(el-AY*2.8f,-81,81);spin=-1;
    }else if(spin>=0)az+=dt*3;
-   zoom=Clamp(zoom*Exp(-Input.mouseScrollDelta.y*.111f),.16f,2.1f);
+   zoom=Clamp(zoom*Exp(-Wheel*.111f),.16f,2.1f);
    real+=dt;sea.day=1;sea.Conditions(real,-.36f);if(sample!=null)sample.Pose(real);
    cam.orthographic=ortho!=0;Vector3 focus=pivot;
    if(ortho==0){
@@ -80,17 +80,17 @@ public partial class Sortie {
  partial void Tick(float dt){
     if(nextPhoto!=null){SaveRecon();nextPhoto=null;}
     fps=Lerp(fps,1/Max(.001f,Time.unscaledDeltaTime),.047f);noted-=dt;photoLight=Max(0,photoLight-dt*2);
-    if(Input.GetKeyDown(KeyCode.F11))Screen.fullScreen=!Screen.fullScreen;
-    if(Input.GetKeyDown(KeyCode.B))sound.Volume((sound.music+1)%3);
-    if(Input.GetKeyDown(KeyCode.U)){muted=!muted;PlayerPrefs.SetInt("silent",muted?1:0);}
+    if(!TouchMode&&Down(KeyCode.F11))Screen.fullScreen=!Screen.fullScreen;
+    if(Down(KeyCode.B))sound.Volume((sound.music+1)%3);
+    if(Down(KeyCode.U)){muted=!muted;PlayerPrefs.SetInt("silent",muted?1:0);}
     if(mode==Mode.Intro){
-       if(Input.GetKeyDown(KeyCode.Escape))Menu();else IntroTick(dt);
+       if(Down(KeyCode.Escape))Menu();else IntroTick(dt);
        sound.Mix(muted,paused,(int)mode,0,0,0);
        if(mode==Mode.Intro)sound.Storm(stormPower,storyTime);
        sound.Score((int)mode,storyTime,paused,false,false,false,false,dt);
        return;
     }
-    if(Input.GetKeyDown(KeyCode.Escape)){
+    if(Down(KeyCode.Escape)){
       if(settings||help||mapOpen){settings=help=mapOpen=false;}
       else if(mode==Mode.Home){if(menuPage!=0)menuPage=0;else settings=true;}
       else if(mode==Mode.Air){paused=!paused;Lock(!paused);}
@@ -98,27 +98,27 @@ public partial class Sortie {
     }
     if(mode==Mode.Home){
        if(!settings&&!help){
-         if(Input.GetKeyDown(KeyCode.Return))Depart(false);
-         if(Input.GetKeyDown(KeyCode.Alpha1))SelectMission(3);
-         if(Input.GetKeyDown(KeyCode.Alpha2))SelectMission(1);
-         if(Input.GetKeyDown(KeyCode.Alpha3))SelectMission(2);
-         if(Input.GetKeyDown(KeyCode.Alpha4))SelectMission(0);
-         if(Input.GetKeyDown(KeyCode.RightArrow))SelectMission(chronology[(Slot+1)%4]);
-         if(Input.GetKeyDown(KeyCode.LeftArrow))SelectMission(chronology[(Slot+3)%4]);
+         if(Down(KeyCode.Return))Depart(false);
+         if(Down(KeyCode.Alpha1))SelectMission(3);
+         if(Down(KeyCode.Alpha2))SelectMission(1);
+         if(Down(KeyCode.Alpha3))SelectMission(2);
+         if(Down(KeyCode.Alpha4))SelectMission(0);
+         if(Down(KeyCode.RightArrow))SelectMission(chronology[(Slot+1)%4]);
+         if(Down(KeyCode.LeftArrow))SelectMission(chronology[(Slot+3)%4]);
        }
     }else if(mode==Mode.Air){
-       if(Input.GetKeyDown(KeyCode.P)&&!settings&&!help){paused=!paused;Lock(!paused);}
-       if(Input.GetKeyDown(KeyCode.F1)){help=!help;paused=help;Lock(!help);}
-       if(Input.GetKeyDown(KeyCode.Tab))hide=!hide;
+       if(Down(KeyCode.P)&&!settings&&!help){paused=!paused;Lock(!paused);}
+       if(Down(KeyCode.F1)){help=!help;paused=help;Lock(!help);}
+       if(Down(KeyCode.Tab))hide=!hide;
        if(!paused&&develop>0){develop=Max(0,develop-dt);sea.paper=S(0,1.72f,develop);cam.fieldOfView=54+8*sea.paper;}
        else if(!paused){if(mission==0)Air(dt);else HistoryStep(dt,true);Dispatch(dt);}
     }else if(mode==Mode.Showcase){MuseumUpdate(dt);}
     else if(mode==Mode.Film){
-       if(Input.GetKeyDown(KeyCode.Space)||Input.GetKeyDown(KeyCode.P)){paused=!paused;filmBar=3;}
-       if(Input.GetKeyDown(KeyCode.LeftArrow))filmTime=Max(0,filmTime-5);
-       if(Input.GetKeyDown(KeyCode.RightArrow))filmTime=Min(length-.1f,filmTime+5);
+       if(Down(KeyCode.Space)||Down(KeyCode.P)){paused=!paused;filmBar=3;}
+       if(Down(KeyCode.LeftArrow))filmTime=Max(0,filmTime-5);
+       if(Down(KeyCode.RightArrow))filmTime=Min(length-.1f,filmTime+5);
        if(filmTime<.01f)filmBar=0;
-       else if(!guiTest&&(Abs(Input.GetAxisRaw("Mouse X"))>.08f||Abs(Input.GetAxisRaw("Mouse Y"))>.08f))filmBar=2.5f;
+       else if(!guiTest&&(Abs(AX)>.08f||Abs(AY)>.08f))filmBar=2.5f;
        filmBar-=dt;if(!paused)filmTime+=dt;
        if(filmTime>=length){Menu();return;}Frame(filmTime);
     }
@@ -155,7 +155,7 @@ public partial class Sortie {
     }
     GL.End();
  }
- void Box(float x,float y,float W,float H,Color c,Texture2D tex=null){
+ void Box(float x,float y,float W,float H,Color c,Texture tex=null){
     if(guiTest){
        ProofStart(tex?tex:Texture2D.whiteTexture,c);
        ProofVertex(Vector2.up,x,y);ProofVertex(Vector2.one,x+W,y);ProofVertex(Vector2.right,x+W,y+H);ProofVertex(Vector2.zero,x,y+H);
@@ -183,7 +183,7 @@ public partial class Sortie {
     sty.normal.textColor=c;GUI.Label(new Rect(x,y-size,width,size*2),text,sty);
  }
  bool Tap(Rect a){
-   if(guiTest)return false;
+   if(guiTest||skipUiFrame==Time.frameCount)return false;
    if(Event.current.type==EventType.MouseDown&&Event.current.button==0&&a.Contains(mouse)){Event.current.Use();return true;}return false;
  }
  bool Btn(string str,float x,float y,float W,float H,bool hot=false,int size=19){
@@ -205,28 +205,33 @@ public partial class Sortie {
    if(Btn("返回   Esc",x+650,y+36,145,50))help=settings=false;
    if(help){
     string[,] rows={{"鼠标 / 右键 / C","指向希望飞往的方向，机头跟随白圈。右键放大，按住 C 环视。"},{"W / S · 滚轮","增减油门。甲板起飞加至满油门，离舰后保持爬升。"},{"A / D · Q / E · ↑ / ↓","左滚 / 右滚，方向舵，拉杆 / 推杆。Shift 短时加力。"},{"G · F · H","起落架、襟翼、俯冲减速板。离舰后及时收轮和襟翼。"},{"左键 · R · 空格","机枪或机炮、成对发射火箭、投放主挂载或侦察摄影。"},{"V · X · M","切换尾追、座舱、仪表。X 指向大和号，M 打开战术膝板。"},{"Y · T · J","切换托管、改变仿真速度、离舰后跳到接敌点。"},{"P · Tab · F11 · U / B","暂停、隐藏界面、全屏、静音 / 配乐。Esc 打开菜单。"},{"F4U / SB2C","压制防空或俯冲轰炸。投弹预测环为可关闭的辅助显示。"},{"TBM / F6F","15–75 m 低空平飞投雷，或对正目标在 2.55 km 内摄影。"}};
+    if(TouchMode){
+       rows=new string[,]{{"飞行方向","拖动屏幕中部指向目标，或推动左侧摇杆直接拉杆与横滚。"},{"出发","上拉最左侧油门至 100%，等待甲板引导员发出放飞信号。"},{"离舰之后","轻拉起爬升，收起落架和襟翼。托管会自动执行。"},{"舰艏视角","从第一架起飞到最后一架离舰均可观看，点返回继续操纵。"},{"视角 / 环视","点视角切换。按住环视并滑动，松手回正。"},{"攻击","按住开火扫射，点火箭或投弹。低空平飞时投雷。"},{"托管 / 接手","托管时可看航线，点接手手动飞行。"},{"航渡 / 接敌","点击倍速改变时间流速，点接敌可略过巡航。"},{"膝板","在地图中点选单位、岗位，或浏览其他海域。"},{"图鉴","单指旋转模型，双指捏合放大或缩小。"}};
+    }
     for(int j=0;j<rows.GetLength(0);j++){
      float t=y+138+47*j;Box(x+54,t-23,737,1,Alpha(light,.13f));Label(rows[j,0],x+54,t,244,18,amber,0,null,true);Label(rows[j,1],x+263,t,535,16,light);
     }
-    Label("战斗阶段压缩时间。个人任务与舰队的历史结局分别结算。",x+53,y+624,740,16,aqua);
+    Label(TouchMode?"左侧拉动油门，圆盘控制俯仰与横滚。滑动空白处指向，按住环视拖动视线。":"战斗阶段压缩时间。个人任务与舰队的历史结局分别结算。",x+53,y+624,740,16,aqua);
    }else{
      string[] title={"渲染质量","天气","显示","辅助标记","声音","配乐   B"};
      string[][] opts={new[]{"性能","均衡","精细"},new[]{"史料天气","晴朗","风雨"},new[]{"窗口","全屏","4K"},new[]{"关闭","开启"},new[]{"静音","开启"},new[]{"关闭","轻柔","标准"}};
      int[] sel={sea.level,sea.weather,Screen.width>=3840?2:Screen.fullScreen?1:0,guide?1:0,muted?0:1,sound.music};
+     if(TouchMode){title[2]="帧率";opts[2]=new[]{"自适应","30 帧","60 帧"};sel[2]=sea.phone.cadence;title[5]="配乐";}
      for(int i=0;i<6;i++){
        float ty=y+135+i*65;Label(title[i],x+55,ty,180,21,paper);
        for(int j=0;j<opts[i].Length;j++)if(Btn(opts[i][j],x+232+186*j,ty-24,170,50,sel[i]==j)){
          if(i==0){sea.Quality(j);PlayerPrefs.SetInt("quality",j);}
          if(i==1)sea.weather=j;
-         if(i==2){if(j==0)Screen.SetResolution(1600,900,FullScreenMode.Windowed);else if(j==1)Screen.SetResolution(Display.main.systemWidth,Display.main.systemHeight,FullScreenMode.FullScreenWindow);else Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);}
+         if(i==2&&TouchMode)sea.phone.Adjust(j);
+         else if(i==2){if(j==0)Screen.SetResolution(1600,900,FullScreenMode.Windowed);else if(j==1)Screen.SetResolution(Display.main.systemWidth,Display.main.systemHeight,FullScreenMode.FullScreenWindow);else Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);}
          if(i==3){guide=j==1;PlayerPrefs.SetInt("guide",j);}
          if(i==5)sound.Volume(j);
          if(i==4){muted=j==0;PlayerPrefs.SetInt("silent",muted?1:0);}
        }
      }
      Label(SystemInfo.graphicsDeviceName+"    /    "+Screen.width+" × "+Screen.height+"    /    "+RoundToInt(fps)+" FPS",x+55,y+537,745,18,aqua);
-     Label("均衡与精细启用五频带波谱、环境光遮蔽和海面屏幕空间反射。",x+55,y+584,740,17,light);
-     Label("性能档使用较少波分量和云层采样，适合低功耗显卡。",x+55,y+618,745,17,light);
+     Label(TouchMode?"自适应会根据帧耗调整分辨率。性能档目标 30 帧，其他档目标 60 帧。":"均衡与精细启用五频带波谱、环境光遮蔽和海面屏幕空间反射。",x+55,y+584,740,17,light);
+     Label(TouchMode?"均衡与精细保留环境光遮蔽。精细档增加近舰水面反射。":"性能档使用较少波分量和云层采样，适合低功耗显卡。",x+55,y+618,745,17,light);
    }
  }
  void Catalog(){
@@ -294,4 +299,3 @@ public partial class Sortie {
    Application.Quit();
  }
 }
-

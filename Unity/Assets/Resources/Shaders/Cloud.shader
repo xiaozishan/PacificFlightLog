@@ -9,10 +9,13 @@ SubShader{
  #include "Weather.cginc"
  struct v2f{float4 pos:SV_POSITION;float3 ray:TEXCOORD0;};
  v2f vert(float4 vertex:POSITION){v2f o;o.pos=UnityObjectToClipPos(vertex);o.ray=mul((float3x3)unity_ObjectToWorld,vertex.xyz);return o;}
+ int _Pocket;
  float nebula(float3 q){
    q.xz-=_Wind.xy*_Chrono;
    float3 p=q.xzy*float3(.00135,.00135,.0035);
-   float e=noise3(p)*.52+noise3(p*2.11+23.8)*.245+noise3(p*4.32)*.135+noise3(p*9.1)*.069+noise3(p*20.3)*.031;
+   float e=noise3(p)*.52+noise3(p*2.11+23.8)*.245+noise3(p*4.32)*.135;
+   if(_Pocket==0)e+=noise3(p*9.1)*.069+noise3(p*20.3)*.031;
+   else e+=.05;
    if(_CoreStorm.z>.001){
       float2 q2=q.xz-_CoreStorm.xy;
       float str=_CoreStorm.z*(1.-smoothstep(320.,1875.,length(q2)));
@@ -29,13 +32,13 @@ SubShader{
    float2 bounds=(float2(ch-130,ch+780)-o.y)/(d.y+1e-6);
    float a=max(0,min(bounds.x,bounds.y)),b=min(21000,max(bounds.x,bounds.y));
    if(a>b)return float4(air,1);
-   float stride=min(360.,(b-a)/_Samples);
+   float stride=min(_Pocket==0?360.:560.,(b-a)/max(1,_Samples));
    float j=frac(52.982*frac(dot(i.pos.xy,float2(.06711056,.00583715))));
    float t=a+(.415+.15*j)*stride,trans=1;float3 radiance=0;
    [loop]for(int k=0;k<_Samples;k++,t+=stride){
      float3 q=o+t*d;float dens=nebula(q);
      if(dens<.003)continue;
-     float l=nebula(q+_Sun.xyz*153);
+     float l=_Pocket==0?nebula(q+_Sun.xyz*153):saturate(.58*dens+.3-(q.y-ch)*.00055);
      float scatter=saturate(.31+dens*.42-l*.86+(q.y-ch)*.0008);
      float3 lum=lerp(float3(.104,.139,.174),float3(.66,.726,.76),scatter);
      lum*=(1.-.45*_Weather.y)*(.6+.6*_AmbientSky.rgb);
@@ -51,4 +54,3 @@ SubShader{
  }
 }
 }
-

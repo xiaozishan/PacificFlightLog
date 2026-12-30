@@ -14,10 +14,16 @@ public partial class Sortie{
     if(danger>0){Box(0,0,w,9,Alpha(crimson,danger));Box(0,h-8,w,8,Alpha(crimson,danger));}
     float cx=w*.5f,cy=h*.5f;
     string phase=deck?"甲板滑跑":!contact?"航渡":type==3?"搜索摄影":t<44?"第一波攻击":t<93?"重新集结":t<158?"第二波攻击":"最后攻击";
+    if(TouchMode){
+       float left=Max(31,px+18);
+       Label(mission==0?phase+"  /  "+jobs[type]:opTitles[mission]+"  /  "+phase,left,py+38,479,23,paper,0,null,true,true);
+       Label((auto?"托管":"手动")+"   ·   "+HeadingPlane+"  /  "+(mission==0?LocalTime(ClockHour):opDates[mission]),left,py+77,505,18,auto?amber:light,0,null,true,true);
+    }else{
     Label(mission==0?phase+"    /    "+jobs[type]:opTitles[mission]+"   /   "+(deck?"起飞":departure?"撤离":contact?"突击":"航渡"),43,41,475,23,paper,0,null,true,true);
     Label((auto?"教官托管":"手动飞行")+"  ·  ×"+rates[rate]+"     "+(mission==0?LocalTime(ClockHour)+"   JST":opDates[mission]),44,78,470,17,auto?amber:light,0,null,true,true);
     Label(HeadingPlane,w-478,38,436,22,paper,2,null,true,true);
     Label(mission!=0?(mission==2?"机枪  "+f.rounds+"    ":"")+(mission==3?"鱼雷  ":"航弹  ")+f.bomb+"      命中  "+heavyHits:type==3?"有效摄影   "+photo:"机炮 / 机枪   "+f.rounds+(type==0?"      火箭   "+f.rockets:"")+(type==2?"      鱼雷   ":"      航弹   ")+f.bomb,w-588,76,545,17,paper,2,null,false,true);
+    }
     for(int j=-6;j<=6;j++){
        float head=Repeat(f.yaw+205,360),bearing=Floor(head/5)*5+j*5,x=cx+DeltaAngle(head,bearing)*8.3f;
        bool major=RoundToInt(bearing)%15==0;Box(x,43,1.2f,major?16:8,light);
@@ -43,6 +49,19 @@ public partial class Sortie{
         if(type==3){Ring(p.x,p.y,h*.174f,light);}
       }
     }
+    if(TouchMode){
+       float bx=w*.5f-335,y0=h-99;
+       if(!launchWatch){
+          Box(bx,y0,670,88,Alpha(ink,.63f));
+          Label(RoundToInt(f.ias*3.6f)+" km/h       "+RoundToInt(Max(0,f.pos.y))+" m       "+RoundToInt(f.throttle*100)+"%       "+f.load.ToString("0.0")+" G",bx,y0+25,670,24,paper,1,latin,true,true);
+          string ammo=mission!=0?"挂载 "+f.bomb:type==3?"照片 "+photo:"机炮 "+f.rounds+(type==0?"   火箭 "+f.rockets:"")+"   挂载 "+f.bomb;
+          Label((gear>.98f?"":"轮 ↓   ")+(f.flaps?"襟翼 "+RoundToInt(flap)+"°    ":"")+ammo+"      机体 "+RoundToInt(Clamp01(f.hp)*100)+"%    燃油 "+RoundToInt(f.fuel*100)+"%",bx,y0+63,670,18,aqua,1,null,true,true);
+          if(f.stall&&!deck)Label("失速   ·   降低迎角，增加油门",cx-320,cy-159,640,26,amber,1,null,true,true);
+          if(deck)Label(auto?"编队依次放飞":"将左侧油门推至顶部，保持至离舰",cx-355,y0-35,710,22,paper,1,null,true,true);
+          else if(noted>0&&note.IndexOf(" · ")<0&&note.Length<22)Label(note,cx-390,y0-35,780,21,paper,1,null,true,true);
+          if(callTimer>0)Label(callText,cx-405,y0-76,810,23,paper,1,null,true,true);
+       }else Label("舰艏观测    /    VF-84    ·    "+FloorToInt(LaunchClock)+" s",cx-355,h-63,710,24,paper,1,null,true,true);
+    }else{
     if(view!=2){
       float y=h-122;
       Box(39,y,468,84,Alpha(ink,.77f));
@@ -58,6 +77,8 @@ public partial class Sortie{
     if(noted>0)Label(note,cx-475,h-133,950,19,paper,1,null,true,true);
     if(!contact&&!deck&&guide)Label("T  调整速度     ·     J  直达接敌点",cx-288,h-60,576,18,amber,1,null,true,true);
     if(callTimer>0)Label(callText,cx-443,h-181,886,22,paper,1,null,true,true);
+    if(CanWatchLaunch&&!contact)Label(launchWatch?"F3 / V  返回     ·     Y  接手":"F3  舰艏固定机位",w-482,h-121,436,17,amber,2,null,true,true);
+    }
     if(mapOpen){if(mission==0)Chart();else PortChart();}
     if(photoLight>0)Box(0,0,w,h,Alpha(Color.white,photoLight));
  }
@@ -169,12 +190,13 @@ public partial class Sortie{
    else if(mode==Mode.Showcase)Catalog();
    else if(paused||mode==Mode.Report)Postflight();
    else if(!hide&&develop<.035f)Sight();
+   if(TouchMode)MobileControls();
  }
  void OnGUI(){
    if(staging||simTest||!sans||guiTest)return;
+   if(Event.current.type==EventType.Layout||Event.current.type==EventType.MouseMove)return;
    UISize(Screen.width,Screen.height);
    var old=GUI.matrix;GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
    try{DrawUI();}finally{GUI.matrix=old;}
  }
 }
-

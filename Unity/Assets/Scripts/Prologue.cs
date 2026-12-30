@@ -103,8 +103,8 @@ public partial class Sortie{
     }
  }
  void IntroTick(float dt){
-   if(Input.GetKeyDown(KeyCode.Space)||Input.GetKeyDown(KeyCode.Return)){Menu();return;}
-   if(Input.GetKeyDown(KeyCode.P))paused=!paused;
+   if(Down(KeyCode.Space)||Down(KeyCode.Return)){Menu();return;}
+   if(Down(KeyCode.P))paused=!paused;
    if(!paused)storyTime+=dt;
    if(storyTime>=39.1f){Menu();return;}
    if(!paused&&lines.clip&&Abs(lines.time-storyTime)>.32f&&storyTime<38.9f)lines.time=storyTime;
@@ -119,9 +119,9 @@ public partial class Sortie{
     float flash=Max(S(27.62f,28.53f,u)*(1-S(28.61f,29.65f,u)),.34f*Exp(-14*Abs(u-17.4f)));
     if(flash>.005f)Box(0,0,w,h,Alpha(paper,flash));
     for(int j=0;j<dialogue.Length;j++)if(u>stageTimes[j]&&u<stageEnds[j]){
-       FilmText(dialogue[j],0,h*2.4f-171,63,paper,FadeCue(u,stageTimes[j],stageEnds[j],.1f,.13f),5,true);
+       FilmText(dialogue[j],0,h*2.4f-171,TouchMode?77:63,paper,FadeCue(u,stageTimes[j],stageEnds[j],.1f,.13f),5,true);
     }
-    if(paused)Label("已暂停    /    P 继续",0,h*.44f,w,25,paper,1,sans,true,true);
-    if(u<6||paused||u>36)Label("空格   跳过序章",w-325,h-53,265,17,paper,2,sans,true,true);
+    if(paused&&!TouchMode)Label("已暂停    /    P 继续",0,h*.44f,w,25,paper,1,sans,true,true);
+    if(!TouchMode&&(u<6||paused||u>36))Label("空格   跳过序章",w-325,h-53,265,17,paper,2,sans,true,true);
  }
 }

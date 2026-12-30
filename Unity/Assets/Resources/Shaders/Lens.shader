@@ -6,10 +6,10 @@ SubShader {
  CGPROGRAM
  #pragma vertex vert_img
  #pragma fragment frag
- #pragma target 4.5
+ #pragma target 3.5
  #include "Weather.cginc"
  sampler2D _MainTex;float4 _MainTex_TexelSize,_SunUV;
- UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);int _AO;float _Rain,_Exposure;
+ UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);int _AO,_Pocket;float _Rain,_Exposure;
  float eye(float2 uv){return LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture,float4(uv,0,0)));}
  float3 raw(float2 uv){return tex2Dlod(_MainTex,float4(uv,0,0)).rgb;}
  float3 film(float3 x){return saturate((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14));}
@@ -34,6 +34,11 @@ SubShader {
    }
    float3 glow=0;float2 sun=_SunUV.xy;
    float2 dir=(sun-p)*.019;
+   if(_Pocket!=0){
+     float3 plus=raw(p+dx*float2(2,1))+raw(p+dx*float2(-1,-2));
+     glow+=max(0,plus*.5-.94)*.115;
+     if(_SunUV.z>0&&distance(sun,p)<.9)glow+=max(0,raw(p+dir*5.5)-.6)*.077*saturate(1.-distance(sun,p));
+   }else{
    if(_SunUV.z>0){
     [unroll]for(int j=0;j<14;j++){
       float2 s=p+dir*(j+rand);float3 tap=raw(s);
@@ -45,6 +50,7 @@ SubShader {
       float ang=k*2.399963;
       float3 t=raw(p+float2(cos(ang),sin(ang))*dx*(3.+(k+rand)*2.6));
       glow+=max(0,t-1.05)*.019;
+   }
    }
    if(_Rain>.03){
      float2 a=p*float2(210,6);a.x+=a.y*3.6;a.y+=_Chrono*8;

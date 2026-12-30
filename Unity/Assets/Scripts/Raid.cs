@@ -11,11 +11,12 @@ public partial class Sortie {
  Rig[] ai=new Rig[42];Vector3[] loci=new Vector3[42];float[] smoke=new float[42];
  int lost;
  void SetupWings(){
+   if(ai[0]!=null)return;
    for(int i=0;i<ai.Length;i++){
      ai[i]=new Rig(Hangar.Get(i<14?"f4ul":i<26?"sb2cl":"tbml"));ai[i].Pose(0);ai[i].obj.SetActive(false);
    }
  }
- void HideWings(){foreach(var a in ai)a.obj.SetActive(false);}
+ void HideWings(){if(ai[0]==null)return;foreach(var a in ai)a.obj.SetActive(false);}
  void Fire(int k){
     if(dead||!contact||type==3)return;
     if(k==0&&f.rounds>=(type==0?6:2)&&guns<=0){
@@ -133,6 +134,7 @@ public partial class Sortie {
     return v*(new Vector3(x,h,z)+ripple);
  }
  void Raid(float clock,float dt,bool game){
+    SetupWings();
     Wounds(clock);
     foreach(var a in fleet)Stack(a);
     Vector3 center=fleet[0].t.position;

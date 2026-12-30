@@ -35,3 +35,6 @@
 *.local
 *.user
 __pycache__/
+/Player/
+*.p12
+*.idsig

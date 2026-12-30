@@ -7,15 +7,22 @@ public class Ocean : MonoBehaviour {
  public float paper;
  Material sketch;
  public Transform carrier,submarine;
- void OnDestroy(){spectrum?.Dispose();}
+ public bool mobile,underwater;
+ public MobileRender phone;
+ public Transform underBoat;
+ public float underSpeed,underTime;
+ Subsea deep;
+ public System.Collections.Generic.List<SeaPawn> zone;
+ float[] nearest=new float[10];
+ void OnDestroy(){phone?.Dispose();spectrum?.Dispose();deep?.Dispose();}
  public Camera lens;public Light key;public int level=2;public int weather;
  public float rain,cloud,visibility,wind,day=1,exposure=.94f;
  public Vector3 breeze,sun;
  GameObject surface,sky;Material post;Texture2D noise;
  Vector4[] wake=new Vector4[10],dims=new Vector4[10];
  public void Init(){
-    spectrum=new Spectrum();
-    lens=GetComponent<Camera>();lens.allowHDR=true;lens.allowMSAA=false;lens.depthTextureMode=DepthTextureMode.Depth;
+    mobile=Sortie.TouchMode;spectrum=new Spectrum(!mobile);
+    lens=GetComponent<Camera>();lens.allowHDR=SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf);lens.allowMSAA=false;lens.depthTextureMode=DepthTextureMode.Depth;
     lens.clearFlags=CameraClearFlags.SolidColor;lens.backgroundColor=new Color(.41f,.49f,.52f);
     lens.farClipPlane=27500;lens.nearClipPlane=.32f;lens.renderingPath=RenderingPath.Forward;
     RenderSettings.fog=false;RenderSettings.ambientMode=AmbientMode.Flat;RenderSettings.ambientLight=Color.grey;
@@ -31,18 +38,24 @@ public class Ocean : MonoBehaviour {
     sky.transform.localScale=Vector3.one*12000;var sr=sky.GetComponent<Renderer>();sr.sharedMaterial=Hangar.ShaderMat("Cloud");sr.shadowCastingMode=ShadowCastingMode.Off;
     surface=new GameObject("Gerstner / Pacific");surface.AddComponent<MeshFilter>().sharedMesh=Grid();
     var mr=surface.AddComponent<MeshRenderer>();mr.sharedMaterial=Hangar.ShaderMat("Swell");mr.shadowCastingMode=ShadowCastingMode.Off;
-    post=Hangar.ShaderMat("Lens");sketch=Hangar.ShaderMat("Paper");Quality(2);
+    if(mobile)phone=new MobileRender(mr);else Shader.SetGlobalInt("_Pocket",0);
+    post=Hangar.ShaderMat("Lens");sketch=Hangar.ShaderMat("Paper");Quality(mobile?0:2);
  }
  public void Quality(int q){
-   level=q;QualitySettings.vSyncCount=0;Application.targetFrameRate=90;
+   level=q;QualitySettings.vSyncCount=0;Application.targetFrameRate=mobile?(q==0?30:60):90;
+   if(mobile)phone.Quality(level);
    QualitySettings.shadows=q==0?ShadowQuality.Disable:ShadowQuality.All;
-   QualitySettings.shadowDistance=q==2?680:295;QualitySettings.shadowCascades=4;
+   QualitySettings.shadowDistance=mobile?(q==2?240:130):q==2?680:295;QualitySettings.shadowCascades=mobile?2:4;
    QualitySettings.shadowCascade4Split=new Vector3(.032f,.11f,.35f);
-   QualitySettings.shadowResolution=q==2?ShadowResolution.VeryHigh:ShadowResolution.High;
+   QualitySettings.shadowResolution=mobile?(q==2?ShadowResolution.High:ShadowResolution.Medium):q==2?ShadowResolution.VeryHigh:ShadowResolution.High;
+   if(mobile){
+      Shader.SetGlobalInt("_Trace",q==2?8:0);Shader.SetGlobalInt("_Samples",q==2?10:q==1?7:4);post.SetInt("_AO",q==2?6:q==1?3:0);
+      key.shadows=q==0?LightShadows.None:LightShadows.Hard;return;
+   }
    Shader.SetGlobalInt("_Trace",new[]{0,12,24}[q]);Shader.SetGlobalInt("_Samples",new[]{6,11,20}[q]);post.SetInt("_AO",new[]{0,6,13}[q]);
  }
  Mesh Grid(){
-    int n=432,m=332;var mesh=new Mesh{indexFormat=IndexFormat.UInt32};var vertices=new Vector3[(m+1)*n];var ix=new int[n*m*6];
+    int n=mobile?200:432,m=mobile?153:332;var mesh=new Mesh{indexFormat=IndexFormat.UInt32};var vertices=new Vector3[(m+1)*n];var ix=new int[n*m*6];
     for(int j=0,h=0;j<=m;j++){
       float r=.04f+6.8f*(Exp(8.3f*j/m)-1);
       for(int i=0;i<n;i++){
@@ -94,7 +107,7 @@ public class Ocean : MonoBehaviour {
  public void Place(Vessel[] fleet,bool studio=false) {
     if(!studio)spectrum.Update(Shader.GetGlobalFloat("_Chrono"),waves,level);
     sky.transform.position=lens.transform.position;var p=lens.transform.position;surface.transform.position=new Vector3(p.x,0,p.z);
-    surface.SetActive(!studio);sky.SetActive(!studio);
+    surface.SetActive(!studio&&!underwater);sky.SetActive(!studio&&!underwater);
     for(int j=0;j<10;j++){var a=fleet[j];Vector3 x=a.t.position,f=a.t.forward;
       wake[j]=new Vector4(x.x,x.z,f.x,f.z);dims[j]=new Vector4(a.obj.activeSelf?a.length/2:0,a.width/2,Clamp01(a.speed/11),0);}
     if(carrier&&carrier.gameObject.activeInHierarchy&&!fleet[0].obj.activeSelf){
@@ -105,10 +118,28 @@ public class Ocean : MonoBehaviour {
        var a=submarine.position;var d=submarine.forward;
        wake[9]=new Vector4(a.x,a.z,d.x,d.z);dims[9]=new Vector4(46.8f,4.1f,Clamp01(.73f+.22f*a.y),0);
     }
+    if(zone!=null){
+       for(int j=0;j<10;j++){nearest[j]=float.PositiveInfinity;wake[j]=new Vector4(0,0,0,1);dims[j]=Vector4.zero;}
+       // Preserve each boat's actual cross-current track. Rank by apparent
+       // length, so a carrier and a nearby submarine both leave wakes.
+       for(int k=0;k<zone.Count;k++){
+          var a=zone[k];
+          if(a.Air||a.drive==null||!a.tr.gameObject.activeSelf||a.drive.depth>9||a.tr.position.y< -9)continue;
+          float v=(p-a.Pos).sqrMagnitude/Max(1,a.Length);
+          if(v>=nearest[9])continue;
+          int at=9;while(at>0&&nearest[at-1]>v){nearest[at]=nearest[at-1];wake[at]=wake[at-1];dims[at]=dims[at-1];at--;}
+          nearest[at]=v;wake[at]=a.drive.wakeVector;dims[at]=a.drive.wakeDims;
+       }
+    }
     Shader.SetGlobalVectorArray("_Wake",wake);Shader.SetGlobalVectorArray("_Dims",dims);
+    if(mobile&&!studio)phone.Apply(waves,Shader.GetGlobalFloat("_Chrono"),p,wake,dims);
     post.SetFloat("_Exposure",exposure);post.SetFloat("_Rain",studio?0:rain);post.SetVector("_SunUV",lens.WorldToViewportPoint(p+sun*500));
  }
  void OnRenderImage(RenderTexture src,RenderTexture dest){
+   if(underwater&&underBoat){
+      if(deep==null)deep=new Subsea();
+      deep.Render(src,dest,lens,underBoat,underTime,Max(0,-lens.transform.position.y),underSpeed);return;
+   }
    if(!post){Graphics.Blit(src,dest);return;}
    if(paper<=.001f||!sketch){Graphics.Blit(src,dest,post);return;}
    var tmp=RenderTexture.GetTemporary(src.width,src.height,0,src.format);
@@ -116,4 +147,3 @@ public class Ocean : MonoBehaviour {
    RenderTexture.ReleaseTemporary(tmp);
  }
 }
-

@@ -38,6 +38,22 @@ public static class Hangar {
     rim.SetTriangles(tyre,0);rim.RecalculateBounds();rim.UploadMeshData(true);
     o.AddComponent<MeshFilter>().sharedMesh=rim;o.AddComponent<MeshRenderer>().sharedMaterial=material;
  }
+ // Use the same small vertex scratch arrays for every model, including
+ // the highest-detail hull. For APK streams, reuse the decoded asset bytes.
+ static readonly float[] dataBlock=new float[2048*12];
+ static readonly byte[] readBlock=new byte[2048*48];
+ static void Transfer(Stream stream,Array destination,int size){
+    if(stream is MemoryStream ms&&ms.TryGetBuffer(out var storage)){
+       if(size>ms.Length-ms.Position)throw new EndOfStreamException();
+       Buffer.BlockCopy(storage.Array,storage.Offset+(int)ms.Position,destination,0,size);
+       ms.Position+=size;return;
+    }
+    for(int done=0;done<size;){
+       int count=stream.Read(readBlock,0,Math.Min(size-done,readBlock.Length));
+       if(count==0)throw new EndOfStreamException();
+       Buffer.BlockCopy(readBlock,0,destination,done,count);done+=count;
+    }
+ }
  public static GameObject Get(string id){
     GameObject root;
     if(!sources.TryGetValue(id,out root)){
@@ -46,9 +62,14 @@ public static class Hangar {
        Pack a=JsonUtility.FromJson<Pack>(Cargo.ReadText(src+".json"));
        var mats=new Material[a.materials.Length];var maps=new Texture2D[a.textures.Length];
        for(int i=0;i<maps.Length;i++){
-          var d=a.textures[i];var bytes=Cargo.Bytes(src+"_"+i+".png");string key=Convert.ToBase64String(System.Security.Cryptography.SHA256.Create().ComputeHash(bytes))+d.linear+d.wrap;
+          var d=a.textures[i];string path=src+"_"+i+".png";string key=Cargo.TextureKey(path);byte[] bytes=null;
+          if(key==null){
+             bytes=Cargo.Bytes(path);
+             using(var hash=System.Security.Cryptography.SHA256.Create())key=Convert.ToBase64String(hash.ComputeHash(bytes));
+          }
+          key+=d.linear.ToString()+d.wrap;
           if(!sharedMaps.TryGetValue(key,out var t)){
-             t=new Texture2D(2,2,TextureFormat.RGBA32,true,d.linear); t.LoadImage(bytes,true);
+             t=new Texture2D(2,2,TextureFormat.RGBA32,true,d.linear); if(!t.LoadImage(bytes??Cargo.Bytes(path),true))throw new InvalidDataException(Path.GetFileName(path));
              t.wrapMode=d.wrap?TextureWrapMode.Repeat:TextureWrapMode.Clamp;t.filterMode=FilterMode.Trilinear;t.anisoLevel=8;
              sharedMaps[key]=t;
           }
@@ -73,14 +94,18 @@ public static class Hangar {
            obj.SetActive(d.visible);int n=d.vc;if(n==0)continue;
            var mesh=new Mesh{name=obj.name,indexFormat=n>65000?IndexFormat.UInt32:IndexFormat.UInt16};
            var pos=new Vector3[n];var norm=new Vector3[n];var uv=new Vector2[n];var color=new Color[n];
-           var bytes=br.ReadBytes(48*n);var b=new float[12*n];Buffer.BlockCopy(bytes,0,b,0,bytes.Length);
-           for(int j=0,h=0;j<n;j++,h+=12){
+           var b=dataBlock;
+           for(int baseIndex=0;baseIndex<n;baseIndex+=2048){
+             int count=Math.Min(n-baseIndex,2048);
+             Transfer(br.BaseStream,b,count*48);
+             for(int j=baseIndex,h=0;j<baseIndex+count;j++,h+=12){
              pos[j]=new Vector3(b[h],b[h+1],-b[h+2]);norm[j]=new Vector3(b[h+3],b[h+4],-b[h+5]);uv[j]=new Vector2(b[h+6],b[h+7]);color[j]=new Color(b[h+8],b[h+9],b[h+10],b[h+11]);
+             }
            }
            mesh.vertices=pos;mesh.normals=norm;mesh.colors=color;mesh.uv=uv;mesh.subMeshCount=d.sub.Length;
            var mm=new Material[d.sub.Length];
            for(int s=0;s<d.sub.Length;s++){
-             var sub=d.sub[s];int[] ix=new int[sub.count];Buffer.BlockCopy(br.ReadBytes(ix.Length*4),0,ix,0,ix.Length*4);
+             var sub=d.sub[s];int[] ix=new int[sub.count];Transfer(br.BaseStream,ix,ix.Length*4);
              if(!d.lines)for(int j=0;j<ix.Length;j+=3){int q=ix[j+1];ix[j+1]=ix[j+2];ix[j+2]=q;}
              mesh.SetIndices(ix,d.lines?MeshTopology.Lines:MeshTopology.Triangles,s,false);mm[s]=mats[sub.m];
            }

@@ -170,7 +170,7 @@ public partial class Sortie {
     }
     gear=MoveTowards(gear,gearUp?1:0,dt*.245f);flap=MoveTowards(flap,f.flaps?20:0,dt*9);f.gearDrag=1-gear;
     bool hand=!auto&&!simTest&&!staging;
-    f.Step(dt,hand?Axis(KeyCode.D,KeyCode.A):0,hand?Axis(KeyCode.UpArrow,KeyCode.DownArrow):0,hand?Axis(KeyCode.E,KeyCode.Q):0,hand&&Input.GetKey(KeyCode.LeftShift),wind,airTime);
+    f.Step(dt,hand?Axis(KeyCode.D,KeyCode.A):0,hand?Axis(KeyCode.UpArrow,KeyCode.DownArrow):0,hand?Axis(KeyCode.E,KeyCode.Q):0,hand&&K(KeyCode.LeftShift),wind,airTime);
     if(!contact&&f.pos.z> -5270){contact=true;t=0;rate=0;Note("编队抵达     /     空格投放主挂载，注意脱离高度",7);}
     bay=MoveTowards(bay,contact&&!Japanese&&f.bomb>0&&f.pos.z>-2300?1:0,dt*2);
     if(contact&&Abs(f.pos.z)<2450&&warningTime<0){
@@ -212,7 +212,7 @@ public partial class Sortie {
        var head=Quaternion.Euler(9-f.pitch+lookY,f.yaw+lookX,-f.bank*.29f);
        cam.nearClipPlane=.19f;
        cam.transform.SetPositionAndRotation(f.pos+head*new Vector3(0,3.4f,Japanese?-23:-31),head);
-       cam.fieldOfView=!staging&&Input.GetMouseButton(1)?23:53;
+       cam.fieldOfView=!staging&&Held(1)?23:53;
     }else{
        var eye=Japanese?new Vector3(0,.801f,.431f):new Vector3(-.349f,1.064f,3.1242f);
        cam.nearClipPlane=.018f;
